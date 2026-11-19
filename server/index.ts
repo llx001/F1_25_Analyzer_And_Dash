@@ -1,0 +1,134 @@
+// UDP (game) -> parse -> WebSocket (dashboard). Also serves the lap history API and the built web app.
+import dgram from 'node:dgram';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { WebSocketServer, WebSocket } from 'ws';
+import { TelemetryState } from './state.ts';
+import { Recorder } from './recorder.ts';
+import { PacketId } from './parser.ts';
+import type { LapsMessage } from '../shared/types.ts';
+
+const UDP_PORT = Number(process.env.UDP_PORT ?? 22025);
+const HTTP_PORT = Number(process.env.HTTP_PORT ?? 3025);
+const BROADCAST_HZ = Number(process.env.BROADCAST_HZ ?? 60);
+const RECORD = process.argv.includes('--record') || process.env.RECORD === '1';
+const DIST = path.resolve('web/dist');
+const PACKET_ID_OFFSET = 6;
+const MAX_BUFFERED = 512 * 1024; // skip frames for clients that can't keep up instead of queueing lag
+
+const state = new TelemetryState((meta) => {
+  const msg: LapsMessage = { type: 'laps', meta };
+  broadcast(JSON.stringify(msg), true);
+});
+const recorder = RECORD ? new Recorder() : null;
+if (recorder) console.log(`[rec] recording raw packets to ${recorder.file}`);
+
+// ---- UDP in. Snapshots are pushed as soon as a CarTelemetry packet lands (lowest latency),
+// capped at BROADCAST_HZ. A slow heartbeat keeps status fresh when the game is quiet.
+let lastSnapshotAt = 0;
+function pushSnapshot() {
+  if (!wss.clients.size) return;
+  const now = performance.now();
+  if (now - lastSnapshotAt < 1000 / BROADCAST_HZ - 2) return;
+  lastSnapshotAt = now;
+  broadcast(JSON.stringify(state.snapshot()));
+}
+
+const udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+udp.on('message', (msg) => {
+  recorder?.write(msg);
+  const ev = state.ingest(msg);
+  if (ev) broadcast(JSON.stringify(ev), true);
+  if (msg.length > PACKET_ID_OFFSET && msg[PACKET_ID_OFFSET] === PacketId.CarTelemetry) pushSnapshot();
+});
+udp.on('error', (err) => console.error('[udp]', err));
+udp.bind(UDP_PORT, '0.0.0.0', () => console.log(`[udp] listening on 0.0.0.0:${UDP_PORT}`));
+setInterval(() => { if (performance.now() - lastSnapshotAt > 250) pushSnapshot(); }, 250);
+
+// ---- HTTP: API + static build
+const MIME: Record<string, string> = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2',
+};
+
+function json(res: http.ServerResponse, code: number, body: unknown) {
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+// GET /api/sessions                         -> SessionListItem[]
+// GET /api/sessions/:uid                    -> SessionMeta
+// GET /api/sessions/:uid/trace/:car/:lap    -> LapTrace
+function api(url: URL, res: http.ServerResponse) {
+  const parts = url.pathname.split('/').filter(Boolean);
+  const h = state.history;
+  if (parts[1] !== 'sessions') return json(res, 404, { error: 'not found' });
+  if (parts.length === 2) return json(res, 200, h.list());
+  const uid = parts[2];
+  if (parts.length === 3) {
+    const m = h.getMeta(uid);
+    return m ? json(res, 200, m) : json(res, 404, { error: 'no such session' });
+  }
+  if (parts[3] === 'trace' && parts.length === 6) {
+    const file = h.tracePath(uid, Number(parts[4]), Number(parts[5]));
+    if (!file) return json(res, 404, { error: 'no trace' });
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
+    fs.createReadStream(file).pipe(res);
+    return;
+  }
+  json(res, 404, { error: 'not found' });
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url ?? '/', 'http://x');
+  if (url.pathname.startsWith('/api/')) return api(url, res);
+  if (!fs.existsSync(DIST)) {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('Dev mode: open the Vite dev server on port 5025 (or run `npm start` to build).');
+    return;
+  }
+  let file = path.join(DIST, path.normalize(url.pathname));
+  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    file = path.join(DIST, 'index.html');
+  }
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+
+const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false });
+wss.on('connection', (ws, req) => {
+  console.log(`[ws] client connected ${req.socket.remoteAddress}`);
+  ws.send(JSON.stringify(state.snapshot()));
+  if (state.history.meta) ws.send(JSON.stringify({ type: 'laps', meta: state.history.meta } satisfies LapsMessage));
+});
+
+/** reliable=true for events/lap updates: always sent. Snapshots are dropped for backed-up clients. */
+function broadcast(data: string, reliable = false) {
+  for (const c of wss.clients) {
+    if (c.readyState !== WebSocket.OPEN) continue;
+    if (!reliable && c.bufferedAmount > MAX_BUFFERED) continue;
+    c.send(data);
+  }
+}
+
+server.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`[http] port ${HTTP_PORT} is in use. Another copy of the server is probably running:`);
+    console.error(`       lsof -nP -iTCP:${HTTP_PORT} -sTCP:LISTEN   (or set HTTP_PORT=...)`);
+    process.exit(1);
+  }
+  throw err;
+});
+
+server.listen(HTTP_PORT, '0.0.0.0', () => {
+  const ips = Object.values(os.networkInterfaces()).flat()
+    .filter((n) => n && n.family === 'IPv4' && !n.internal).map((n) => n!.address);
+  console.log(`[http] ws/api/app on :${HTTP_PORT}`);
+  console.log(`[lan] point the game's UDP IP at one of: ${ips.join(', ') || '127.0.0.1'} (port ${UDP_PORT})`);
+});
+
+const shutdown = () => { state.history.flush(); recorder?.close(); process.exit(0); };
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

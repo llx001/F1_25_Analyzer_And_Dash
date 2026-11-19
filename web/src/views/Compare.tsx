@@ -1,0 +1,167 @@
+// Compare two drivers (or two laps of one driver): lap time table + chart, overlaid traces,
+// and synchronized playback on a mini-sector dominance map.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from '../store';
+import { fetchMeta, fetchSessions, fetchTrace } from '../api';
+import { bestLapOf, buildIndex, carOf, defaultLap } from '../trace';
+import { seek, setDuration } from '../playback';
+import { fmtDelta, fmtLap } from '../format';
+import { SESSION_TYPES, TRACKS, teamColor } from '../../../shared/constants';
+import type { CarLaps, LapTrace, SessionListItem, SessionMeta } from '../../../shared/types';
+import { LapTable } from '../components/compare/LapTable';
+import { LapChart } from '../components/compare/LapChart';
+import { CompareTraces } from '../components/compare/CompareTraces';
+import { CompareMap } from '../components/compare/CompareMap';
+import { Readouts } from '../components/compare/Readouts';
+import { PlaybackBar } from '../components/compare/PlaybackBar';
+import { A_COLOR, B_COLOR } from '../components/compare/colors';
+
+
+interface Sel { a: number | null; b: number | null; lapA: number | null; lapB: number | null; }
+
+const hasTracedLap = (c: CarLaps | undefined, lap: number | null) =>
+  lap != null && !!c?.laps.some((l) => l.lap === lap && l.hasTrace);
+
+export function Compare() {
+  const liveMeta = useStore((s) => s.liveMeta);
+  const [sessions, setSessions] = useState<SessionListItem[]>([]);
+  const [picked, setUid] = useState<string | null>(null); // null = follow the live session
+  const [otherMeta, setOtherMeta] = useState<SessionMeta | null>(null);
+  // No live session (game in menus): fall back to the most recent stored one.
+  const uid = picked ?? (liveMeta ? null : sessions.find((s) => s.laps > 0)?.uid ?? null);
+  const meta = uid == null || uid === liveMeta?.uid ? liveMeta : otherMeta?.uid === uid ? otherMeta : null;
+
+  useEffect(() => { fetchSessions().then(setSessions).catch(() => {}); }, [liveMeta?.uid]);
+  useEffect(() => {
+    if (uid && uid !== liveMeta?.uid) fetchMeta(uid).then(setOtherMeta).catch(() => setOtherMeta(null));
+  }, [uid, liveMeta?.uid]);
+
+  // ---- selection, with sensible defaults as laps come in
+  const [sel, setSel] = useState<Sel>({ a: null, b: null, lapA: null, lapB: null });
+  const selUid = useRef<string | null>(null);
+  useEffect(() => {
+    if (!meta) return;
+    const sessionChanged = selUid.current !== meta.uid;
+    selUid.current = meta.uid;
+    setSel((prev) => {
+      const s = sessionChanged ? { a: null, b: null, lapA: null, lapB: null } : prev;
+      const exists = (i: number | null) => i != null && meta.cars.some((c) => c.idx === i);
+      const withLaps = meta.cars.filter((c) => c.laps.length);
+      const a = exists(s.a) ? s.a : (withLaps.find((c) => c.isPlayer) ?? withLaps[0])?.idx ?? null;
+      const b = exists(s.b) ? s.b : (withLaps.find((c) => c.idx !== a) ?? withLaps[0])?.idx ?? null;
+      const ca = carOf(meta, a), cb = carOf(meta, b);
+      const lapA = hasTracedLap(ca, s.lapA) && a === s.a ? s.lapA : defaultLap(ca);
+      let lapB = hasTracedLap(cb, s.lapB) && b === s.b ? s.lapB : defaultLap(cb);
+      // Same driver on both sides: default B to a different lap than A
+      if (a === b && lapB === lapA && !(s.b === b && s.lapB === lapB)) {
+        lapB = cb?.laps.filter((l) => l.hasTrace && l.lap !== lapA).at(-1)?.lap ?? lapB;
+      }
+      const next = { a, b, lapA, lapB };
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+    });
+  }, [meta]);
+
+  // ---- traces
+  const [trA, setTrA] = useState<LapTrace | null>(null);
+  const [trB, setTrB] = useState<LapTrace | null>(null);
+  useEffect(() => load(meta?.uid, sel.a, sel.lapA, setTrA), [meta?.uid, sel.a, sel.lapA]);
+  useEffect(() => load(meta?.uid, sel.b, sel.lapB, setTrB), [meta?.uid, sel.b, sel.lapB]);
+  const ixA = useMemo(() => (trA ? buildIndex(trA) : null), [trA]);
+  const ixB = useMemo(() => (trB ? buildIndex(trB) : null), [trB]);
+  useEffect(() => { setDuration(Math.max(ixA?.duration ?? 0, ixB?.duration ?? 0)); seek(0); }, [ixA, ixB]);
+
+  const ca = carOf(meta, sel.a), cb = carOf(meta, sel.b);
+  const carsWithLaps = meta?.cars.filter((c) => c.laps.length) ?? [];
+
+  return (
+    <div className="compare">
+      <div className="panel cmp-head">
+        <select className="select" value={picked ?? ''} onChange={(e) => setUid(e.target.value || null)}
+          onFocus={() => fetchSessions().then(setSessions).catch(() => {})}>
+          <option value="">{liveMeta ? 'Live session' : 'Latest session'}</option>
+          {sessions.filter((s) => !s.live).map((s) => (
+            <option key={s.uid} value={s.uid}>
+              {TRACKS[s.trackId] ?? `Track ${s.trackId}`} · {SESSION_TYPES[s.sessionType] ?? '—'} ·{' '}
+              {new Date(s.startedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })} ({s.laps} laps)
+            </option>
+          ))}
+        </select>
+        <CarSelect label="A" color={A_COLOR} cars={carsWithLaps} value={sel.a}
+          onChange={(a) => setSel((s) => ({ ...s, a, lapA: defaultLap(carOf(meta, a)) }))} />
+        <span className="muted">vs</span>
+        <CarSelect label="B" color={B_COLOR} cars={carsWithLaps} value={sel.b}
+          onChange={(b) => setSel((s) => ({ ...s, b, lapB: defaultLap(carOf(meta, b)) }))} />
+        <Summary a={ca} b={cb} />
+      </div>
+
+      {!meta || !carsWithLaps.length ? (
+        <div className="panel cmp-empty muted">
+          No laps recorded yet. Complete a lap and it shows up here. Every car's laps are stored, so you can
+          compare against AI drivers or ghosts too.
+        </div>
+      ) : (
+        <>
+          <div className="cmp-left">
+            <LapTable a={ca} b={cb} lapA={sel.lapA} lapB={sel.lapB}
+              onPickA={(lapA) => setSel((s) => ({ ...s, lapA }))}
+              onPickB={(lapB) => setSel((s) => ({ ...s, lapB }))} />
+            <LapChart key={`${meta.uid}-${sel.a}-${sel.b}-${meta.updatedAt}`} a={ca} b={cb} />
+          </div>
+          <div className="cmp-right">
+            <div className="cmp-top">
+              <CompareMap trA={trA} trB={trB} ixA={ixA} ixB={ixB} />
+              <Readouts trA={trA} trB={trB} ixA={ixA} ixB={ixB}
+                nameA={ca ? `${ca.name} L${sel.lapA ?? '–'}` : 'A'} nameB={cb ? `${cb.name} L${sel.lapB ?? '–'}` : 'B'} />
+            </div>
+            <CompareTraces trA={trA} trB={trB} ixA={ixA} ixB={ixB} />
+            <PlaybackBar />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function load(uid: string | undefined, car: number | null, lap: number | null, set: (t: LapTrace | null) => void) {
+  set(null);
+  if (!uid || car == null || lap == null) return;
+  let cancelled = false;
+  fetchTrace(uid, car, lap).then((t) => { if (!cancelled) set(t); }).catch(() => {});
+  return () => { cancelled = true; };
+}
+
+function CarSelect({ label, color, cars, value, onChange }: {
+  label: string; color: string; cars: CarLaps[]; value: number | null; onChange: (idx: number) => void;
+}) {
+  const c = cars.find((x) => x.idx === value);
+  return (
+    <label className="car-select" style={{ borderColor: color }}>
+      <span className="car-select-tag" style={{ background: color }}>{label}</span>
+      <span className="steam" style={{ background: teamColor(c?.teamId ?? 255) }} />
+      <select className="select bare" value={value ?? ''} onChange={(e) => onChange(Number(e.target.value))}>
+        {cars.map((x) => (
+          <option key={x.idx} value={x.idx}>{x.name}{x.isPlayer ? ' (you)' : ''} · {x.laps.length} laps</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Summary({ a, b }: { a?: CarLaps; b?: CarLaps }) {
+  const stats = (c?: CarLaps) => {
+    const valid = c?.laps.filter((l) => l.valid && l.timeMs > 0) ?? [];
+    const avg = valid.length ? valid.reduce((s, l) => s + l.timeMs, 0) / valid.length : 0;
+    return { best: bestLapOf(c)?.timeMs ?? 0, avg, valid: valid.length };
+  };
+  const sa = stats(a), sb = stats(b);
+  const gap = sa.best && sb.best ? (sb.best - sa.best) / 1000 : null;
+  return (
+    <div className="cmp-summary mono">
+      <div><label>Best A</label><span style={{ color: A_COLOR }}>{fmtLap(sa.best)}</span></div>
+      <div><label>Best B</label><span style={{ color: B_COLOR }}>{fmtLap(sb.best)}</span></div>
+      <div><label>Gap B–A</label><span className={gap == null ? '' : gap > 0 ? 'neg' : 'pos'}>{fmtDelta(gap)}</span></div>
+      <div><label>Avg A / B</label><span>{fmtLap(sa.avg)} / {fmtLap(sb.avg)}</span></div>
+      <div><label>Valid laps</label><span>{sa.valid} / {sb.valid}</span></div>
+    </div>
+  );
+}

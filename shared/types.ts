@@ -1,0 +1,245 @@
+// Types shared between the Node server and the web dashboard.
+// Wheel arrays follow the game's order: [RL, RR, FL, FR].
+export type Quad = [number, number, number, number];
+
+export interface PacketHeader {
+  packetFormat: number;
+  gameYear: number;
+  gameMajorVersion: number;
+  gameMinorVersion: number;
+  packetVersion: number;
+  packetId: number;
+  sessionUID: string;
+  sessionTime: number;
+  frameIdentifier: number;
+  overallFrameIdentifier: number;
+  playerCarIndex: number;
+  secondaryPlayerCarIndex: number;
+}
+
+export interface CarTelemetry {
+  speed: number; // km/h
+  throttle: number; // 0..1
+  steer: number; // -1..1
+  brake: number; // 0..1
+  clutch: number; // 0..100
+  gear: number; // -1 R, 0 N, 1..8
+  engineRPM: number;
+  drs: number; // 0 off, 1 on
+  revLightsPercent: number;
+  brakesTemperature: Quad;
+  tyresSurfaceTemperature: Quad;
+  tyresInnerTemperature: Quad;
+  engineTemperature: number;
+  tyresPressure: Quad; // psi
+}
+
+export interface CarMotion {
+  x: number;
+  y: number;
+  z: number;
+  gLat: number;
+  gLong: number;
+  gVert: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+}
+
+export interface LapData {
+  lastLapTimeMs: number;
+  currentLapTimeMs: number;
+  sector1Ms: number;
+  sector2Ms: number;
+  deltaToCarInFrontMs: number;
+  deltaToLeaderMs: number;
+  lapDistance: number;
+  totalDistance: number;
+  carPosition: number;
+  currentLapNum: number;
+  pitStatus: number; // 0 none, 1 pitting, 2 in pit area
+  numPitStops: number;
+  sector: number; // 0,1,2
+  currentLapInvalid: number;
+  penalties: number; // seconds
+  gridPosition: number;
+  driverStatus: number;
+  resultStatus: number; // 2 = active
+}
+
+export interface CarStatus {
+  tractionControl: number;
+  antiLockBrakes: number;
+  fuelMix: number;
+  frontBrakeBias: number;
+  pitLimiterStatus: number;
+  fuelInTank: number;
+  fuelCapacity: number;
+  fuelRemainingLaps: number;
+  maxRPM: number;
+  idleRPM: number;
+  maxGears: number;
+  drsAllowed: number;
+  drsActivationDistance: number;
+  actualTyreCompound: number;
+  visualTyreCompound: number;
+  tyresAgeLaps: number;
+  vehicleFiaFlags: number;
+  ersStoreEnergy: number; // joules
+  ersDeployMode: number;
+  ersHarvestedThisLapMGUK: number;
+  ersHarvestedThisLapMGUH: number;
+  ersDeployedThisLap: number;
+}
+
+export interface CarDamage {
+  tyresWear: Quad; // %
+  tyresDamage: Quad;
+  brakesDamage: Quad;
+  tyreBlisters: Quad;
+  frontLeftWingDamage: number;
+  frontRightWingDamage: number;
+  rearWingDamage: number;
+  floorDamage: number;
+  diffuserDamage: number;
+  sidepodDamage: number;
+  drsFault: number;
+  ersFault: number;
+  gearBoxDamage: number;
+  engineDamage: number;
+}
+
+export interface Participant {
+  aiControlled: number;
+  driverId: number;
+  teamId: number;
+  raceNumber: number;
+  nationality: number;
+  name: string;
+}
+
+export interface SessionInfo {
+  weather: number;
+  trackTemperature: number;
+  airTemperature: number;
+  totalLaps: number;
+  trackLength: number;
+  sessionType: number;
+  trackId: number;
+  sessionTimeLeft: number;
+  sessionDuration: number;
+  pitSpeedLimit: number;
+  gamePaused: number;
+  safetyCarStatus: number;
+}
+
+export interface CarSummary {
+  idx: number;
+  name: string;
+  teamId: number;
+  raceNumber: number;
+  position: number;
+  lapNum: number;
+  lapDistance: number;
+  x: number;
+  z: number;
+  lastLapTimeMs: number;
+  deltaToLeaderMs: number;
+  pitStatus: number;
+  tyre: number;
+  tyreAge: number;
+  isPlayer: boolean;
+  resultStatus: number;
+}
+
+export interface PlayerState {
+  telemetry: CarTelemetry | null;
+  motion: CarMotion | null;
+  lap: LapData | null;
+  status: CarStatus | null;
+  damage: CarDamage | null;
+  bestLapTimeMs: number;
+}
+
+export interface Snapshot {
+  type: 'snapshot';
+  t: number; // server wall clock ms
+  live: boolean; // received a packet in the last 2s
+  packetsPerSec: number;
+  packetFormat: number;
+  sessionUID: string;
+  sessionTime: number;
+  playerIdx: number;
+  session: SessionInfo | null;
+  player: PlayerState;
+  cars: CarSummary[];
+}
+
+export interface GameEvent {
+  type: 'event';
+  t: number;
+  code: string;
+  text: string;
+}
+
+export type ServerMessage = Snapshot | GameEvent | LapsMessage;
+
+// ---------- Lap history (stored by the server, per session) ----------
+
+export interface LapRecord {
+  lap: number;
+  timeMs: number;
+  s1: number;
+  s2: number;
+  s3: number;
+  valid: boolean;
+  hasTrace: boolean; // a full telemetry trace is stored for this lap
+}
+
+export interface CarLaps {
+  idx: number;
+  name: string;
+  teamId: number;
+  isPlayer: boolean;
+  laps: LapRecord[];
+  bestLap: number; // lap number of best valid lap, 0 if none
+}
+
+export interface SessionMeta {
+  uid: string;
+  trackId: number;
+  trackLength: number;
+  sessionType: number;
+  startedAt: number;
+  updatedAt: number;
+  cars: CarLaps[];
+}
+
+export interface SessionListItem {
+  uid: string;
+  trackId: number;
+  sessionType: number;
+  startedAt: number;
+  updatedAt: number;
+  laps: number;
+  live: boolean;
+}
+
+/** Channels stored per lap, binned every BIN_M metres of lap distance. time = lap time in ms. */
+export const TRACE_CHANNELS = ['speed', 'throttle', 'brake', 'gear', 'rpm', 'steer', 'time', 'x', 'z'] as const;
+export type TraceChannel = (typeof TRACE_CHANNELS)[number];
+
+export interface LapTrace {
+  uid: string;
+  car: number;
+  lap: number;
+  timeMs: number;
+  binM: number;
+  n: number;
+  ch: Record<TraceChannel, (number | null)[]>;
+}
+
+export interface LapsMessage {
+  type: 'laps';
+  meta: SessionMeta;
+}

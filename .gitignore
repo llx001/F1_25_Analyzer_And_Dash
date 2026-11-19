@@ -1,0 +1,5 @@
+node_modules
+web/dist
+recordings/*.f1rec
+.DS_Store
+data
