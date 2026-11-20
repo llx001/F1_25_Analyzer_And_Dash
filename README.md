@@ -33,6 +33,7 @@ Record one session and replay it while you work on the UI, so you don't need to 
 
 - **Live** (`/`): the dashboard. The traces compare your current lap with a reference lap, picked in the dropdown next to "Lap traces": your previous lap, your best lap, the session's fastest lap, or any stored lap of any car.
 - **Race** (`/#race`): a dash to read in a glance during a race, for a second screen or tablet. It shows rev lights, a flag/safety car/pit limiter banner, your position and lap, the gap to the cars ahead and behind with a per-lap trend (compared with the gap at the same point of the previous lap, so ▼ ahead = closing in) and a DRS-range hint, the delta, gear and speed, tyre wear and temperatures, fuel margin, ERS, DRS, and the cars three places either side of you. It has no charts and renders straight from each snapshot.
+- **Sessions** (`/#sessions`): the session manager. It shows the session being recorded (with an **End session** button) and every stored session, with Compare, Laps CSV, End and Delete per row. Delete asks for a second click. Tick rows (or the header box for all ended ones) to delete several at once.
 - **Compare** (`/#compare`): pick drivers A and B (the same driver twice compares two of your own laps). It shows lap and sector times side by side, a lap-time trend, overlaid traces, a track map colored by who was faster in each mini-sector, and playback (Space = play/pause, ←/→ = seek, click a chart to jump).
 
 ### Corner analysis (Compare → Corners / Consistency)
@@ -46,7 +47,16 @@ Corners are detected automatically on the faster of the two loaded laps (speed d
 
 **Consistency** runs the same metrics over all stored laps of driver A or B and shows the lap-to-lap spread (σ) of braking point, minimum speed and pickup, plus the average time lost against the driver's own best pass through each corner. Braking points that vary by more than 10 m are shown in amber. Detection and metrics live in `shared/corners.ts`; thresholds are constants at the top of that file.
 
-## Lap history
+## Sessions
+
+A session is recorded from the game's first Session packet until it is closed. It closes when:
+
+- the game sends **Session Ended**. The server waits 3 s first, so the final lap times from the last SessionHistory packets still make it in;
+- the game starts a **different session** (new session UID), e.g. you quit to the menu without a clean end;
+- you press **End session** in the top bar or on the Sessions screen.
+
+A closed session keeps all its laps and traces but records nothing more, even if the game keeps sending packets for it. A session that ends with no laps is discarded. A session left open by a crash or a killed server shows as ended, with its last update as the end time; if the server restarts mid-session it simply resumes.
+
 
 The server stores lap times for every car (from the game's session history packet) and a full trace for every completed lap that has at least 80% of its samples. A lap that was already in progress when the server started or restarted won't have enough samples, so it gets no trace. Everything goes under `data/sessions/<uid>/`, so it survives server restarts.
 
@@ -56,7 +66,9 @@ API:
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/sessions` | session list |
+| `GET /api/sessions` | session list (with `live` and `endedAt`) |
+| `POST /api/sessions/:uid/close` | end the session being recorded (409 if it already ended) |
+| `DELETE /api/sessions/:uid` | delete a session and its traces. Deleting the live one stops recording it |
 | `GET /api/sessions/:uid` | lap times of every car |
 | `GET /api/sessions/:uid/trace/:car/:lap` | lap trace JSON (`?download=1` to save as a file) |
 | `GET /api/sessions/:uid/trace/:car/:lap.csv` | lap trace, one row per distance bin |

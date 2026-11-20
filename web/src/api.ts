@@ -9,6 +9,20 @@ async function get<T>(url: string): Promise<T> {
 export const fetchSessions = () => get<SessionListItem[]>('/api/sessions');
 export const fetchMeta = (uid: string) => get<SessionMeta>(`/api/sessions/${uid}`);
 
+async function send(method: 'POST' | 'DELETE', url: string) {
+  const r = await fetch(url, { method });
+  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `${r.status}`);
+}
+
+/** End the session being recorded. It stays stored. */
+export const closeSession = (uid: string) => send('POST', `/api/sessions/${uid}/close`);
+
+/** Delete a session and its traces for good. */
+export async function deleteSession(uid: string) {
+  await send('DELETE', `/api/sessions/${uid}`);
+  for (const k of traces.keys()) if (k.startsWith(`${uid}/`)) traces.delete(k);
+}
+
 const traces = new Map<string, Promise<LapTrace>>();
 /** Lap traces never change once written, so they are cached for the page's lifetime. */
 export function fetchTrace(uid: string, car: number, lap: number): Promise<LapTrace> {

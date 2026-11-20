@@ -2,12 +2,13 @@
 // and synchronized playback on a mini-sector dominance map.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { exportUrls, fetchMeta, fetchSessions, fetchTrace } from '../api';
+import { exportUrls, fetchMeta, fetchTrace } from '../api';
+import { useSessions } from '../useSessions';
 import { bestLapOf, buildIndex, carOf, defaultLap, timeAtDist } from '../trace';
 import { seek, setDuration } from '../playback';
 import { fmtDelta, fmtLap } from '../format';
 import { SESSION_TYPES, TRACKS, teamColor } from '../../../shared/constants';
-import type { CarLaps, LapTrace, SessionListItem, SessionMeta } from '../../../shared/types';
+import type { CarLaps, LapTrace, SessionMeta } from '../../../shared/types';
 import { LapTable } from '../components/compare/LapTable';
 import { LapChart } from '../components/compare/LapChart';
 import { CompareTraces } from '../components/compare/CompareTraces';
@@ -30,14 +31,18 @@ const hasTracedLap = (c: CarLaps | undefined, lap: number | null) =>
 
 export function Compare() {
   const liveMeta = useStore((s) => s.liveMeta);
-  const [sessions, setSessions] = useState<SessionListItem[]>([]);
-  const [picked, setUid] = useState<string | null>(null); // null = follow the live session
+  const compareUid = useStore((s) => s.compareUid);
+  const { list, refresh } = useSessions();
+  const sessions = list ?? [];
   const [otherMeta, setOtherMeta] = useState<SessionMeta | null>(null);
-  // No live session (game in menus): fall back to the most recent stored one.
+  const setUid = (u: string | null) => useStore.setState({ compareUid: u });
+  const picked = compareUid === liveMeta?.uid ? null : compareUid; // null = follow the current session
+  // No current session (game in menus): fall back to the most recent stored one.
   const uid = picked ?? (liveMeta ? null : sessions.find((s) => s.laps > 0)?.uid ?? null);
   const meta = uid == null || uid === liveMeta?.uid ? liveMeta : otherMeta?.uid === uid ? otherMeta : null;
 
-  useEffect(() => { fetchSessions().then(setSessions).catch(() => {}); }, [liveMeta?.uid]);
+  // The picked session was deleted (here or on another screen): go back to the current one.
+  useEffect(() => { if (list && picked && !list.some((s) => s.uid === picked)) setUid(null); }, [list, picked]);
   useEffect(() => {
     if (uid && uid !== liveMeta?.uid) fetchMeta(uid).then(setOtherMeta).catch(() => setOtherMeta(null));
   }, [uid, liveMeta?.uid]);
@@ -93,9 +98,9 @@ export function Compare() {
     <div className="compare">
       <div className="panel cmp-head">
         <select className="select" value={picked ?? ''} onChange={(e) => setUid(e.target.value || null)}
-          onFocus={() => fetchSessions().then(setSessions).catch(() => {})}>
-          <option value="">{liveMeta ? 'Live session' : 'Latest session'}</option>
-          {sessions.filter((s) => !s.live).map((s) => (
+          onFocus={refresh}>
+          <option value="">{!liveMeta ? 'Latest session' : liveMeta.endedAt ? 'Current session (ended)' : 'Live session'}</option>
+          {sessions.filter((s) => s.uid !== liveMeta?.uid).map((s) => (
             <option key={s.uid} value={s.uid}>
               {TRACKS[s.trackId] ?? `Track ${s.trackId}`} · {SESSION_TYPES[s.sessionType] ?? '—'} ·{' '}
               {new Date(s.startedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })} ({s.laps} laps)

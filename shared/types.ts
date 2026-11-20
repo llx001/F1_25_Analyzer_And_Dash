@@ -185,7 +185,7 @@ export interface GameEvent {
   text: string;
 }
 
-export type ServerMessage = Snapshot | GameEvent | LapsMessage;
+export type ServerMessage = Snapshot | GameEvent | LapsMessage | SessionsMessage;
 
 // ---------- Lap history (stored by the server, per session) ----------
 
@@ -215,6 +215,8 @@ export interface SessionMeta {
   sessionType: number;
   startedAt: number;
   updatedAt: number;
+  /** Set when the session was closed (the game sent Session Ended, a new session replaced it, or the user ended it). */
+  endedAt?: number;
   cars: CarLaps[];
 }
 
@@ -224,7 +226,12 @@ export interface SessionListItem {
   sessionType: number;
   startedAt: number;
   updatedAt: number;
+  /** When it ended. null while it is the session being recorded. Sessions left open by a crash report their last update. */
+  endedAt: number | null;
   laps: number;
+  /** Best valid lap of the player (ms), 0 if none. */
+  bestMs: number;
+  /** This is the session being recorded right now. */
   live: boolean;
 }
 
@@ -251,7 +258,13 @@ export interface LapTrace {
   ch: Record<TraceChannel, (number | null)[]>;
 }
 
+/** Lap history of the session being recorded. meta is null when there is none (e.g. it was deleted). */
 export interface LapsMessage {
   type: 'laps';
-  meta: SessionMeta;
+  meta: SessionMeta | null;
+}
+
+/** The list of stored sessions changed (one started, ended or was deleted): refetch /api/sessions. */
+export interface SessionsMessage {
+  type: 'sessions';
 }

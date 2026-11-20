@@ -35,6 +35,8 @@ export function connect() {
       pushEvent(msg);
     } else if (msg.type === 'laps') {
       useStore.setState({ liveMeta: msg.meta });
+    } else if (msg.type === 'sessions') {
+      useStore.setState((s) => ({ sessionsRev: s.sessionsRev + 1 }));
     }
   };
   ws.onclose = () => {

@@ -40,3 +40,10 @@ export function brakeTempColor(t: number): string {
 }
 
 export const wearColor = (w: number) => (w < 25 ? '#22c55e' : w < 50 ? '#eab308' : w < 70 ? '#f97316' : '#ef4444');
+
+export function fmtDuration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}

@@ -268,3 +268,20 @@ body {
   .live-grid { padding: 8px 16px; }
   .timing { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- sessions ---------- */
+.btn.danger { color: var(--neg); border-color: #ef444455; }
+.btn.danger:hover { background: #ef444422; border-color: var(--neg); }
+.btn.danger.armed { background: var(--neg); border-color: var(--neg); color: #fff; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.1); }
+.sess-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sess-table th { position: sticky; top: 0; background: var(--panel); font: 600 10px system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.sess-table td { padding: 6px 8px; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.04); }
+.sess-table tr:hover td { background: rgba(255,255,255,0.02); }
+.sess-table tr.live td { background: rgba(225,6,0,0.06); }
+.sess-table .num { text-align: right; }
+.sess-table .actions { text-align: right; }
+.sess-table .actions > * + * { margin-left: 4px; }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--border); color: var(--muted); }
+.badge.live { color: #fff; background: var(--accent); border-color: var(--accent); }

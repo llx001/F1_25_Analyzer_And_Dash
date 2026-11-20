@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { setView, useStore } from '../store';
 import { SAFETY_CAR, SESSION_TYPES, TRACKS, WEATHER } from '../../../shared/constants';
 import { fmtClock } from '../format';
+import { closeSession } from '../api';
+import { ConfirmButton } from '../views/Sessions';
 
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
@@ -36,6 +38,7 @@ export function TopBar() {
         <button className={`tab ${view === 'live' ? 'active' : ''}`} onClick={() => setView('live')}>Live</button>
         <button className={`tab ${view === 'race' ? 'active' : ''}`} onClick={() => setView('race')}>Race</button>
         <button className={`tab ${view === 'compare' ? 'active' : ''}`} onClick={() => setView('compare')}>Compare</button>
+        <button className={`tab ${view === 'sessions' ? 'active' : ''}`} onClick={() => setView('sessions')}>Sessions</button>
       </nav>
       <div className="topbar-info">
         {sess ? (
@@ -53,11 +56,27 @@ export function TopBar() {
         )}
       </div>
       <div className="topbar-right">
+        <SessionControl />
         {fmt > 0 && fmt !== 2025 && <span className="chip warn">UDP format {fmt}, expected 2025</span>}
         <span className={`status-dot ${dot}`} />
         <span className="muted mono" title="Packets per second from the game · delay from server to screen">{status}</span>
         <button className="btn" onClick={toggleFullscreen} title="Toggle fullscreen (F)">{fs ? 'Exit full' : 'Fullscreen'}</button>
       </div>
     </header>
+  );
+}
+
+/** Whether the current session is being recorded, with a button to end it. */
+function SessionControl() {
+  const uid = useStore((s) => s.liveMeta?.uid);
+  const ended = useStore((s) => !!s.liveMeta?.endedAt);
+  if (!uid) return null;
+  if (ended) return <span className="chip" title="Recording stopped. A new session starts when the game begins one.">Session ended</span>;
+  return (
+    <>
+      <span className="badge live" title="Laps are being recorded">Rec</span>
+      <ConfirmButton label="End session" confirm="End it?" title="Stop recording. The session stays stored."
+        onConfirm={() => { closeSession(uid).catch(() => {}); }} />
+    </>
   );
 }

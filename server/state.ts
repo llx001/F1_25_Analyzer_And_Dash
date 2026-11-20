@@ -44,8 +44,8 @@ export class TelemetryState {
   private warnedFormat = false;
   readonly history: History;
 
-  constructor(onLapsChanged: (meta: SessionMeta) => void) {
-    this.history = new History(onLapsChanged);
+  constructor(onLapsChanged: (meta: SessionMeta | null) => void, onSessionsChanged: () => void) {
+    this.history = new History(onLapsChanged, onSessionsChanged);
   }
 
   private reset() {
@@ -65,6 +65,8 @@ export class TelemetryState {
     }
     if (h.sessionUID !== this.sessionUID && h.sessionUID !== '0') {
       if (this.sessionUID) console.log(`[udp] new session ${h.sessionUID}`);
+      // Close the old one now, not when the new Session packet arrives, so no sample of the new session lands in it.
+      this.history.close(this.lastPacketAt || Date.now());
       this.reset();
       this.sessionUID = h.sessionUID;
     }
@@ -106,7 +108,11 @@ export class TelemetryState {
         }
         case PacketId.CarStatus: this.status = parseCarStatus(buf); break;
         case PacketId.CarDamage: this.damage = parseCarDamage(buf); break;
-        case PacketId.Event: return this.formatEvent(parseEvent(buf));
+        case PacketId.Event: {
+          const e = parseEvent(buf);
+          if (e.code === 'SEND') this.history.endSoon();
+          return this.formatEvent(e);
+        }
       }
     } catch (err) {
       console.error(`[udp] failed to parse packet id=${h.packetId} len=${buf.length}:`, (err as Error).message);

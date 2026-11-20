@@ -9,7 +9,7 @@ import { TelemetryState } from './state.ts';
 import { Recorder } from './recorder.ts';
 import { PacketId } from './parser.ts';
 import { cornersCsv, fileBase, lapsCsv, readTrace, traceCsv } from './export.ts';
-import type { LapsMessage } from '../shared/types.ts';
+import type { LapsMessage, SessionsMessage } from '../shared/types.ts';
 
 const UDP_PORT = Number(process.env.UDP_PORT ?? 22025);
 const HTTP_PORT = Number(process.env.HTTP_PORT ?? 3025);
@@ -19,10 +19,10 @@ const DIST = path.resolve('web/dist');
 const PACKET_ID_OFFSET = 6;
 const MAX_BUFFERED = 512 * 1024; // skip frames for clients that can't keep up instead of queueing lag
 
-const state = new TelemetryState((meta) => {
-  const msg: LapsMessage = { type: 'laps', meta };
-  broadcast(JSON.stringify(msg), true);
-});
+const state = new TelemetryState(
+  (meta) => broadcast(JSON.stringify({ type: 'laps', meta } satisfies LapsMessage), true),
+  () => broadcast(JSON.stringify({ type: 'sessions' } satisfies SessionsMessage), true),
+);
 const recorder = RECORD ? new Recorder() : null;
 if (recorder) console.log(`[rec] recording raw packets to ${recorder.file}`);
 
@@ -59,6 +59,17 @@ function json(res: http.ServerResponse, code: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
+/**
+ * Mutating requests must come from this server's own pages. Browsers send Origin on cross-site POSTs,
+ * so a random website can't make a visitor's browser end or delete sessions on the LAN.
+ * In dev the Vite proxy forwards both Host and Origin untouched, so they still match.
+ */
+function sameOrigin(req: http.IncomingMessage) {
+  const origin = req.headers.origin;
+  if (!origin) return true; // curl and friends
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+}
+
 function download(res: http.ServerResponse, body: string, filename: string, type: string) {
   res.writeHead(200, {
     'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store',
@@ -73,10 +84,27 @@ function download(res: http.ServerResponse, body: string, filename: string, type
 // GET /api/sessions/:uid/trace/:car/:lap.csv     -> one row per distance bin
 // GET /api/sessions/:uid/laps.csv                -> lap/sector times of every car
 // GET /api/sessions/:uid/corners.csv[?ref=c-l]   -> per-corner metrics of every traced lap
-function api(url: URL, res: http.ServerResponse) {
+// POST   /api/sessions/:uid/close                -> end the session being recorded (it stays stored)
+// DELETE /api/sessions/:uid                      -> delete a session and its traces
+function api(req: http.IncomingMessage, url: URL, res: http.ServerResponse) {
   const parts = url.pathname.split('/').filter(Boolean);
   const h = state.history;
   if (parts[1] !== 'sessions') return json(res, 404, { error: 'not found' });
+  const method = req.method ?? 'GET';
+  if (method !== 'GET' && method !== 'HEAD') {
+    if (!sameOrigin(req)) return json(res, 403, { error: 'cross-origin request refused' });
+    const uid = parts[2];
+    if (parts.length === 3 && method === 'DELETE') {
+      return h.remove(uid) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'no such session' });
+    }
+    if (parts.length === 4 && parts[3] === 'close' && method === 'POST') {
+      if (h.meta?.uid !== uid) return json(res, 404, { error: 'no such session' });
+      if (!h.active) return json(res, 409, { error: 'session already ended' });
+      h.close();
+      return json(res, 200, { ok: true });
+    }
+    return json(res, 405, { error: 'method not allowed' });
+  }
   if (parts.length === 2) return json(res, 200, h.list());
   const uid = parts[2];
   const m = h.getMeta(uid);
@@ -110,7 +138,7 @@ function api(url: URL, res: http.ServerResponse) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
-  if (url.pathname.startsWith('/api/')) return api(url, res);
+  if (url.pathname.startsWith('/api/')) return api(req, url, res);
   if (!fs.existsSync(DIST)) {
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end('Dev mode: open the Vite dev server on port 5025 (or run `npm start` to build).');
@@ -128,7 +156,7 @@ const wss = new WebSocketServer({ server, path: '/ws', perMessageDeflate: false 
 wss.on('connection', (ws, req) => {
   console.log(`[ws] client connected ${req.socket.remoteAddress}`);
   ws.send(JSON.stringify(state.snapshot()));
-  if (state.history.meta) ws.send(JSON.stringify({ type: 'laps', meta: state.history.meta } satisfies LapsMessage));
+  ws.send(JSON.stringify({ type: 'laps', meta: state.history.meta } satisfies LapsMessage));
 });
 
 /** reliable=true for events/lap updates: always sent. Snapshots are dropped for backed-up clients. */
