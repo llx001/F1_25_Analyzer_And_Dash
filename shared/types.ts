@@ -116,6 +116,8 @@ export interface Participant {
   raceNumber: number;
   nationality: number;
   name: string;
+  yourTelemetry: number; // 0 restricted, 1 public
+  showOnlineNames: number; // 0 off: the game sends "Player" instead of the gamertag
 }
 
 export interface SessionInfo {
@@ -145,6 +147,7 @@ export interface CarSummary {
   z: number;
   lastLapTimeMs: number;
   deltaToLeaderMs: number;
+  deltaToCarInFrontMs: number; // interval to the car one position ahead
   pitStatus: number;
   tyre: number;
   tyreAge: number;
@@ -225,11 +228,20 @@ export interface SessionListItem {
   live: boolean;
 }
 
-/** Channels stored per lap, binned every BIN_M metres of lap distance. time = lap time in ms. */
-export const TRACE_CHANNELS = ['speed', 'throttle', 'brake', 'gear', 'rpm', 'steer', 'time', 'x', 'z'] as const;
+/**
+ * Channels stored per lap, binned every BIN_M metres of lap distance. time = lap time in ms.
+ * throttle/brake/steer/ers are %, gLat/gLong in g, drs and invalid are 0/1.
+ * Traces written before v2 only have the first nine channels (the web client fills the rest with nulls).
+ */
+export const TRACE_CHANNELS = [
+  'speed', 'throttle', 'brake', 'gear', 'rpm', 'steer', 'time', 'x', 'z',
+  'gLat', 'gLong', 'drs', 'ers', 'invalid',
+] as const;
+export const TRACE_VERSION = 2;
 export type TraceChannel = (typeof TRACE_CHANNELS)[number];
 
 export interface LapTrace {
+  v?: number; // trace format version (missing = 1)
   uid: string;
   car: number;
   lap: number;

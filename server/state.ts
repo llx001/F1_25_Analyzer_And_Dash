@@ -9,7 +9,18 @@ import {
   parseMotion, parseParticipants, parseSession, parseSessionHistory,
 } from './parser.ts';
 
+const ERS_MAX_J = 4e6; // full ERS store
 const IGNORED_EVENTS = new Set(['BUTN', 'SPTP']); // too chatty
+const RACE_SESSIONS = new Set([15, 16, 17]);
+
+/**
+ * Human drivers whose online names are hidden arrive as the literal name "Player" (the game does
+ * this in telemetry even though it shows gamertags on screen). Add the race number so they can
+ * be told apart.
+ */
+function displayName(p: Participant): Participant {
+  return !p.name || p.name === 'Player' ? { ...p, name: `Player #${p.raceNumber}` } : p;
+}
 
 export class TelemetryState {
   packetFormat = 0;
@@ -80,8 +91,8 @@ export class TelemetryState {
         }
         case PacketId.Participants: {
           const p = parseParticipants(buf);
-          this.participants = p.list; this.numActiveCars = p.numActiveCars;
-          this.history.setParticipants(p.list, this.playerIdx);
+          this.participants = p.list.map(displayName); this.numActiveCars = p.numActiveCars;
+          this.history.setParticipants(this.participants, this.playerIdx);
           break;
         }
         case PacketId.CarTelemetry:
@@ -121,6 +132,7 @@ export class TelemetryState {
   private sampleTraces() {
     for (let c = 0; c < NUM_CARS; c++) {
       const t = this.telemetry[c], l = this.lap[c], m = this.motion[c];
+      const st = this.status[c];
       if (!t || !l || !m || l.pitStatus !== 0) continue;
       // Active cars, plus anything actually moving (time trial ghosts report as inactive)
       if (l.resultStatus < 2 && !(t.speed > 0 && l.lapDistance > 0)) continue;
@@ -128,6 +140,8 @@ export class TelemetryState {
         lapNum: l.currentLapNum, lapDistance: l.lapDistance, time: l.currentLapTimeMs,
         speed: t.speed, throttle: t.throttle * 100, brake: t.brake * 100, steer: t.steer * 100,
         gear: t.gear, rpm: t.engineRPM, x: m.x, z: m.z,
+        gLat: m.gLat, gLong: m.gLong, drs: t.drs, invalid: l.currentLapInvalid ? 1 : 0,
+        ers: st ? (st.ersStoreEnergy / ERS_MAX_J) * 100 : NaN,
       });
     }
   }
@@ -149,6 +163,11 @@ export class TelemetryState {
 
   private formatEvent(e: ReturnType<typeof parseEvent>): GameEvent | null {
     if (IGNORED_EVENTS.has(e.code)) return null;
+    // Overtakes are noise outside races (quali/practice out-laps), and in a race only matter when they involve you.
+    if (e.code === 'OVTK') {
+      const race = RACE_SESSIONS.has(this.session?.sessionType ?? -1);
+      if (!race || (e.vehicleIdx !== this.playerIdx && e.otherIdx !== this.playerIdx)) return null;
+    }
     const n = this.name(e.vehicleIdx), o = this.name(e.otherIdx);
     const texts: Record<string, string> = {
       SSTA: 'Session started', SEND: 'Session ended', DRSE: 'DRS enabled', DRSD: 'DRS disabled',
@@ -182,7 +201,7 @@ export class TelemetryState {
       cars.push({
         idx: c, name: p?.name || `Car ${c + 1}`, teamId: p?.teamId ?? 255, raceNumber: p?.raceNumber ?? 0,
         position: l.carPosition, lapNum: l.currentLapNum, lapDistance: l.lapDistance,
-        x: m?.x ?? 0, z: m?.z ?? 0, lastLapTimeMs: l.lastLapTimeMs, deltaToLeaderMs: l.deltaToLeaderMs,
+        x: m?.x ?? 0, z: m?.z ?? 0, lastLapTimeMs: l.lastLapTimeMs, deltaToLeaderMs: l.deltaToLeaderMs, deltaToCarInFrontMs: l.deltaToCarInFrontMs,
         pitStatus: l.pitStatus, tyre: s?.visualTyreCompound ?? 0, tyreAge: s?.tyresAgeLaps ?? 0,
         isPlayer: c === i, resultStatus: l.resultStatus,
       });

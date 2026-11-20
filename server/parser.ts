@@ -134,7 +134,9 @@ export function parseParticipants(b: Buffer): { numActiveCars: number; list: Par
     r.u8(); // myTeam
     const raceNumber = r.u8(), nationality = r.u8();
     const name = r.str(nameLen);
-    list.push({ aiControlled, driverId, teamId, raceNumber, nationality, name });
+    r.at(HEADER_SIZE + 1 + i * stride + 7 + nameLen);
+    const yourTelemetry = r.u8(), showOnlineNames = r.u8();
+    list.push({ aiControlled, driverId, teamId, raceNumber, nationality, name, yourTelemetry, showOnlineNames });
   }
   return { numActiveCars, list };
 }

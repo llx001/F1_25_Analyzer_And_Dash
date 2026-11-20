@@ -8,6 +8,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { TelemetryState } from './state.ts';
 import { Recorder } from './recorder.ts';
 import { PacketId } from './parser.ts';
+import { cornersCsv, fileBase, lapsCsv, readTrace, traceCsv } from './export.ts';
 import type { LapsMessage } from '../shared/types.ts';
 
 const UDP_PORT = Number(process.env.UDP_PORT ?? 22025);
@@ -58,23 +59,49 @@ function json(res: http.ServerResponse, code: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-// GET /api/sessions                         -> SessionListItem[]
-// GET /api/sessions/:uid                    -> SessionMeta
-// GET /api/sessions/:uid/trace/:car/:lap    -> LapTrace
+function download(res: http.ServerResponse, body: string, filename: string, type: string) {
+  res.writeHead(200, {
+    'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store',
+    'content-disposition': `attachment; filename="${filename}"`,
+  });
+  res.end(body);
+}
+
+// GET /api/sessions                              -> SessionListItem[]
+// GET /api/sessions/:uid                         -> SessionMeta
+// GET /api/sessions/:uid/trace/:car/:lap         -> LapTrace (?download=1 to save as a file)
+// GET /api/sessions/:uid/trace/:car/:lap.csv     -> one row per distance bin
+// GET /api/sessions/:uid/laps.csv                -> lap/sector times of every car
+// GET /api/sessions/:uid/corners.csv[?ref=c-l]   -> per-corner metrics of every traced lap
 function api(url: URL, res: http.ServerResponse) {
   const parts = url.pathname.split('/').filter(Boolean);
   const h = state.history;
   if (parts[1] !== 'sessions') return json(res, 404, { error: 'not found' });
   if (parts.length === 2) return json(res, 200, h.list());
   const uid = parts[2];
-  if (parts.length === 3) {
-    const m = h.getMeta(uid);
-    return m ? json(res, 200, m) : json(res, 404, { error: 'no such session' });
+  const m = h.getMeta(uid);
+  if (!m) return json(res, 404, { error: 'no such session' });
+  if (parts.length === 3) return json(res, 200, m);
+  if (parts.length === 4 && parts[3] === 'laps.csv') return download(res, lapsCsv(m), `${fileBase(m)}-laps.csv`, 'text/csv');
+  if (parts.length === 4 && parts[3] === 'corners.csv') {
+    const r = /^(\d+)-(\d+)$/.exec(url.searchParams.get('ref') ?? '');
+    const body = cornersCsv(h, m, r ? { car: Number(r[1]), lap: Number(r[2]) } : undefined);
+    return body ? download(res, body, `${fileBase(m)}-corners.csv`, 'text/csv') : json(res, 404, { error: 'no trace' });
   }
   if (parts[3] === 'trace' && parts.length === 6) {
-    const file = h.tracePath(uid, Number(parts[4]), Number(parts[5]));
+    const isCsv = parts[5].endsWith('.csv');
+    const car = Number(parts[4]), lap = Number(isCsv ? parts[5].slice(0, -4) : parts[5]);
+    const name = `${fileBase(m)}-car${car}-lap${lap}`;
+    if (isCsv) {
+      const tr = readTrace(h, uid, car, lap);
+      return tr ? download(res, traceCsv(tr), `${name}.csv`, 'text/csv') : json(res, 404, { error: 'no trace' });
+    }
+    const file = h.tracePath(uid, car, lap);
     if (!file) return json(res, 404, { error: 'no trace' });
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
+    res.writeHead(200, {
+      'content-type': 'application/json', 'cache-control': 'no-cache',
+      ...(url.searchParams.has('download') ? { 'content-disposition': `attachment; filename="${name}.json"` } : {}),
+    });
     fs.createReadStream(file).pipe(res);
     return;
   }

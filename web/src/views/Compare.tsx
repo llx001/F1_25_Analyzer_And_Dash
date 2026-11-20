@@ -2,8 +2,8 @@
 // and synchronized playback on a mini-sector dominance map.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { fetchMeta, fetchSessions, fetchTrace } from '../api';
-import { bestLapOf, buildIndex, carOf, defaultLap } from '../trace';
+import { exportUrls, fetchMeta, fetchSessions, fetchTrace } from '../api';
+import { bestLapOf, buildIndex, carOf, defaultLap, timeAtDist } from '../trace';
 import { seek, setDuration } from '../playback';
 import { fmtDelta, fmtLap } from '../format';
 import { SESSION_TYPES, TRACKS, teamColor } from '../../../shared/constants';
@@ -15,7 +15,13 @@ import { CompareMap } from '../components/compare/CompareMap';
 import { Readouts } from '../components/compare/Readouts';
 import { PlaybackBar } from '../components/compare/PlaybackBar';
 import { A_COLOR, B_COLOR } from '../components/compare/colors';
+import { CornerTable } from '../components/compare/CornerTable';
+import { Consistency } from '../components/compare/Consistency';
+import { cornerMetrics, detectCorners, type Corner } from '../../../shared/corners';
 
+
+type Tab = 'laps' | 'corners' | 'consistency';
+const TABS: [Tab, string][] = [['laps', 'Laps'], ['corners', 'Corners'], ['consistency', 'Consistency']];
 
 interface Sel { a: number | null; b: number | null; lapA: number | null; lapB: number | null; }
 
@@ -71,6 +77,16 @@ export function Compare() {
   useEffect(() => { setDuration(Math.max(ixA?.duration ?? 0, ixB?.duration ?? 0)); seek(0); }, [ixA, ixB]);
 
   const ca = carOf(meta, sel.a), cb = carOf(meta, sel.b);
+
+  // ---- corners: detected once on the faster of the two loaded laps, so both share the same zones
+  const ref = !trA ? trB : !trB ? trA : trB.timeMs > 0 && trB.timeMs < trA.timeMs ? trB : trA;
+  const corners = useMemo(() => (ref ? detectCorners(ref) : []), [ref]);
+  const mA = useMemo(() => (trA && corners.length ? cornerMetrics(trA, corners) : null), [trA, corners]);
+  const mB = useMemo(() => (trB && corners.length ? cornerMetrics(trB, corners) : null), [trB, corners]);
+  const refLabel = ref ? `${carOf(meta, ref.car)?.name ?? `Car ${ref.car + 1}`} L${ref.lap}` : '–';
+  const seekCorner = (c: Corner) => { const ix = ixA ?? ixB; if (ix) seek(timeAtDist(ix, c.entry)); };
+  const [tab, setTab] = useState<Tab>('laps');
+
   const carsWithLaps = meta?.cars.filter((c) => c.laps.length) ?? [];
 
   return (
@@ -92,6 +108,9 @@ export function Compare() {
         <CarSelect label="B" color={B_COLOR} cars={carsWithLaps} value={sel.b}
           onChange={(b) => setSel((s) => ({ ...s, b, lapB: defaultLap(carOf(meta, b)) }))} />
         <Summary a={ca} b={cb} />
+        {meta && <ExportMenu uid={meta.uid} a={sel.a != null && hasTracedLap(ca, sel.lapA) ? { car: sel.a, lap: sel.lapA! } : null}
+          b={sel.b != null && hasTracedLap(cb, sel.lapB) ? { car: sel.b, lap: sel.lapB! } : null}
+          refLap={ref ? { car: ref.car, lap: ref.lap } : null} />}
       </div>
 
       {!meta || !carsWithLaps.length ? (
@@ -102,18 +121,32 @@ export function Compare() {
       ) : (
         <>
           <div className="cmp-left">
-            <LapTable a={ca} b={cb} lapA={sel.lapA} lapB={sel.lapB}
-              onPickA={(lapA) => setSel((s) => ({ ...s, lapA }))}
-              onPickB={(lapB) => setSel((s) => ({ ...s, lapB }))} />
-            <LapChart key={`${meta.uid}-${sel.a}-${sel.b}-${meta.updatedAt}`} a={ca} b={cb} />
+            <div className="flex gap-1">
+              {TABS.map(([id, label]) => (
+                <button key={id} className={`btn sm ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>
+                  {label}{id === 'corners' && corners.length ? ` · ${corners.length}` : ''}
+                </button>
+              ))}
+            </div>
+            {tab === 'laps' && <>
+              <LapTable a={ca} b={cb} lapA={sel.lapA} lapB={sel.lapB}
+                onPickA={(lapA) => setSel((s) => ({ ...s, lapA }))}
+                onPickB={(lapB) => setSel((s) => ({ ...s, lapB }))} />
+              <LapChart key={`${meta.uid}-${sel.a}-${sel.b}-${meta.updatedAt}`} a={ca} b={cb} />
+            </>}
+            {tab === 'corners' && (
+              <CornerTable corners={corners} mA={mA} mB={mB} refLabel={refLabel} onPick={seekCorner}
+                lapDeltaMs={trA?.timeMs && trB?.timeMs ? trB.timeMs - trA.timeMs : null} />
+            )}
+            {tab === 'consistency' && <Consistency uid={meta.uid} a={ca} b={cb} corners={corners} refLabel={refLabel} />}
           </div>
           <div className="cmp-right">
             <div className="cmp-top">
-              <CompareMap trA={trA} trB={trB} ixA={ixA} ixB={ixB} />
+              <CompareMap trA={trA} trB={trB} ixA={ixA} ixB={ixB} corners={corners} />
               <Readouts trA={trA} trB={trB} ixA={ixA} ixB={ixB}
                 nameA={ca ? `${ca.name} L${sel.lapA ?? '–'}` : 'A'} nameB={cb ? `${cb.name} L${sel.lapB ?? '–'}` : 'B'} />
             </div>
-            <CompareTraces trA={trA} trB={trB} ixA={ixA} ixB={ixB} />
+            <CompareTraces trA={trA} trB={trB} ixA={ixA} ixB={ixB} corners={corners} />
             <PlaybackBar />
           </div>
         </>
@@ -162,6 +195,43 @@ function Summary({ a, b }: { a?: CarLaps; b?: CarLaps }) {
       <div><label>Gap B–A</label><span className={gap == null ? '' : gap > 0 ? 'neg' : 'pos'}>{fmtDelta(gap)}</span></div>
       <div><label>Avg A / B</label><span>{fmtLap(sa.avg)} / {fmtLap(sb.avg)}</span></div>
       <div><label>Valid laps</label><span>{sa.valid} / {sb.valid}</span></div>
+    </div>
+  );
+}
+
+type LapRef = { car: number; lap: number } | null;
+
+/** Download links for the selected laps and the whole session. */
+function ExportMenu({ uid, a, b, refLap }: { uid: string; a: LapRef; b: LapRef; refLap: LapRef }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  // Close on a click/tap outside the menu or Escape (not on mouse leave: the gap below the button would close it).
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  const item = (href: string, label: string) => (
+    <a key={href} href={href} download onClick={() => setOpen(false)}
+      className="block whitespace-nowrap rounded px-2 py-1 text-text no-underline hover:bg-white/5">
+      {label}
+    </a>
+  );
+  return (
+    <div className="relative" ref={root}>
+      <button className={`btn sm ${open ? 'active' : ''}`} onClick={() => setOpen((o) => !o)}>Export ▾</button>
+      {open && (
+        <div className="absolute right-0 top-full z-20 mt-1 min-w-52 rounded-lg border border-border bg-panel-2 p-1 text-xs shadow-xl">
+          {a && [item(exportUrls.traceCsv(uid, a.car, a.lap), `Lap A trace · CSV`), item(exportUrls.traceJson(uid, a.car, a.lap), `Lap A trace · JSON`)]}
+          {b && [item(exportUrls.traceCsv(uid, b.car, b.lap), `Lap B trace · CSV`), item(exportUrls.traceJson(uid, b.car, b.lap), `Lap B trace · JSON`)]}
+          <div className="my-1 border-t border-border" />
+          {item(exportUrls.lapsCsv(uid), 'All lap times · CSV')}
+          {item(exportUrls.cornersCsv(uid, refLap ?? undefined), 'Corner metrics, all laps · CSV')}
+        </div>
+      )}
     </div>
   );
 }

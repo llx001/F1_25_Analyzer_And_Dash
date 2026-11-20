@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  TRACE_CHANNELS, type CarLaps, type LapRecord, type LapTrace, type Participant, type SessionInfo,
+  TRACE_CHANNELS, TRACE_VERSION, type CarLaps, type LapRecord, type LapTrace, type Participant, type SessionInfo,
   type SessionListItem, type SessionMeta, type TraceChannel,
 } from '../shared/types.ts';
 import { BIN_M, binCount } from '../shared/constants.ts';
@@ -27,6 +27,7 @@ const newBuf = (n: number, lapNum: number): Buf => ({
 
 const ROUND: Record<TraceChannel, number> = {
   speed: 1, throttle: 10, brake: 10, gear: 1, rpm: 1, steer: 10, time: 1, x: 10, z: 10, // throttle/brake/steer are %
+  gLat: 100, gLong: 100, drs: 1, ers: 10, invalid: 1,
 };
 
 const validUid = (uid: string) => /^\d+$/.test(uid);
@@ -137,7 +138,7 @@ export class History {
       const k = ROUND[c];
       ch[c] = Array.from(b.ch[c], (v) => (Number.isNaN(v) ? null : Math.round(v * k) / k));
     }
-    const trace: LapTrace = { uid: this.meta!.uid, car: idx, lap: rec.lap, timeMs: rec.timeMs, binM: BIN_M, n: this.n, ch };
+    const trace: LapTrace = { v: TRACE_VERSION, uid: this.meta!.uid, car: idx, lap: rec.lap, timeMs: rec.timeMs, binM: BIN_M, n: this.n, ch };
     fs.mkdirSync(this.dir(), { recursive: true });
     fs.writeFile(path.join(this.dir(), `${idx}-${rec.lap}.json`), JSON.stringify(trace), (err) => {
       if (err) console.error('[history] trace write failed', err.message);

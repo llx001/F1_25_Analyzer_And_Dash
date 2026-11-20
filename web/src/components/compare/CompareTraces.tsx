@@ -1,17 +1,22 @@
 import uPlot from 'uplot';
 import type { LapTrace, TraceChannel } from '../../../../shared/types';
-import { Plot, kmFmt, type PlotProps } from '../Plot';
+import type { Corner } from '../../../../shared/corners';
+import { Plot, kmFmt, type Marker, type PlotProps } from '../Plot';
 import { A_COLOR, B_COLOR } from './colors';
 import { atTime, timeAtDist, type TimeIndex } from '../../trace';
 import { seek, usePlayback } from '../../playback';
 
-interface Props { trA: LapTrace | null; trB: LapTrace | null; ixA: TimeIndex | null; ixB: TimeIndex | null; }
+interface Props {
+  trA: LapTrace | null; trB: LapTrace | null; ixA: TimeIndex | null; ixB: TimeIndex | null; corners: Corner[];
+}
+
+const CORNER_COLOR = 'rgba(156,163,175,0.35)';
 
 const stepped = uPlot.paths.stepped!({ align: 1 });
 
 const subscribePlayback: PlotProps['subscribe'] = (update) => usePlayback.subscribe(() => update(false));
 
-export function CompareTraces({ trA, trB, ixA, ixB }: Props) {
+export function CompareTraces({ trA, trB, ixA, ixB, corners }: Props) {
   const base = trA ?? trB;
   if (!base) return <div className="panel traces cmp-traces muted pad">Pick laps in the table to compare traces.</div>;
 
@@ -40,21 +45,22 @@ export function CompareTraces({ trA, trB, ixA, ixB }: Props) {
     },
   ];
 
-  const markers = () => {
+  // Corner apices on every chart, names only on the top one.
+  const markers = (labels: boolean) => {
     const t = usePlayback.getState().t;
-    const out = [];
+    const out: Marker[] = corners.map((c) => ({ x: c.apex, color: CORNER_COLOR, dashed: true, label: labels ? c.name : undefined }));
     const pa = ixA && atTime(ixA, t), pb = ixB && atTime(ixB, t);
     if (pa) out.push({ x: pa.dist, color: A_COLOR });
     if (pb) out.push({ x: pb.dist, color: B_COLOR });
     return out;
   };
   const onClickX = (d: number) => { const ix = ixA ?? ixB; if (ix) seek(timeAtDist(ix, d)); };
-  const key = `${trA?.car}-${trA?.lap}-${trB?.car}-${trB?.lap}`;
+  const key = `${trA?.car}-${trA?.lap}-${trB?.car}-${trB?.lap}-${corners.length}`;
 
   return (
     <div className="panel traces cmp-traces">
       <div className="traces-stack five">
-        {charts.map((c) => (
+        {charts.map((c, i) => (
           <Plot
             key={`${key}-${c.title}`}
             title={c.title}
@@ -63,7 +69,7 @@ export function CompareTraces({ trA, trB, ixA, ixB }: Props) {
             getData={() => [xs, ...c.data]}
             xRange={() => [0, xs.at(-1) ?? 5000]}
             xFmt={kmFmt}
-            markers={markers}
+            markers={() => markers(i === 0)}
             subscribe={subscribePlayback}
             onClickX={onClickX}
             syncKey="compare"

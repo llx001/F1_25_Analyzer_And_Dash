@@ -1,4 +1,4 @@
-import type { LapTrace, SessionListItem, SessionMeta } from '../../shared/types';
+import { TRACE_CHANNELS, type LapTrace, type SessionListItem, type SessionMeta } from '../../shared/types';
 
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(url);
@@ -15,9 +15,24 @@ export function fetchTrace(uid: string, car: number, lap: number): Promise<LapTr
   const key = `${uid}/${car}/${lap}`;
   let p = traces.get(key);
   if (!p) {
-    p = get<LapTrace>(`/api/sessions/${uid}/trace/${car}/${lap}`);
+    p = get<LapTrace>(`/api/sessions/${uid}/trace/${car}/${lap}`).then(normalize);
     p.catch(() => traces.delete(key));
     traces.set(key, p);
   }
   return p;
 }
+
+/** Traces written before v2 lack some channels: fill them with nulls so consumers can index any channel. */
+function normalize(t: LapTrace): LapTrace {
+  for (const c of TRACE_CHANNELS) if (!t.ch[c]) t.ch[c] = new Array(t.n).fill(null);
+  return t;
+}
+
+/** Download links (served with Content-Disposition: attachment). */
+export const exportUrls = {
+  traceCsv: (uid: string, car: number, lap: number) => `/api/sessions/${uid}/trace/${car}/${lap}.csv`,
+  traceJson: (uid: string, car: number, lap: number) => `/api/sessions/${uid}/trace/${car}/${lap}?download=1`,
+  lapsCsv: (uid: string) => `/api/sessions/${uid}/laps.csv`,
+  cornersCsv: (uid: string, ref?: { car: number; lap: number }) =>
+    `/api/sessions/${uid}/corners.csv${ref ? `?ref=${ref.car}-${ref.lap}` : ''}`,
+};

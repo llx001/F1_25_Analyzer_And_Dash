@@ -32,13 +32,38 @@ Record one session and replay it while you work on the UI, so you don't need to 
 ## Screens
 
 - **Live** (`/`): the dashboard. The traces compare your current lap with a reference lap, picked in the dropdown next to "Lap traces": your previous lap, your best lap, the session's fastest lap, or any stored lap of any car.
+- **Race** (`/#race`): a dash to read in a glance during a race, for a second screen or tablet. It shows rev lights, a flag/safety car/pit limiter banner, your position and lap, the gap to the cars ahead and behind with a per-lap trend (compared with the gap at the same point of the previous lap, so ▼ ahead = closing in) and a DRS-range hint, the delta, gear and speed, tyre wear and temperatures, fuel margin, ERS, DRS, and the cars three places either side of you. It has no charts and renders straight from each snapshot.
 - **Compare** (`/#compare`): pick drivers A and B (the same driver twice compares two of your own laps). It shows lap and sector times side by side, a lap-time trend, overlaid traces, a track map colored by who was faster in each mini-sector, and playback (Space = play/pause, ←/→ = seek, click a chart to jump).
+
+### Corner analysis (Compare → Corners / Consistency)
+
+Corners are detected automatically on the faster of the two loaded laps (speed dips of at least 10 km/h, plus flat-out bends found from track curvature), and both laps are measured against the same zones:
+
+- **Brake m**: how far before the apex braking starts (brake ≥ 10%).
+- **Min km/h**: minimum speed in the corner.
+- **Pickup m**: metres from the minimum-speed point to full throttle (≥ 90% held for 15 m).
+- **Exit km/h** and **Time s**: speed at the end of the zone and time spent in it. **Δ B–A** is time lost (red) or gained (green) per corner. The footer splits the lap delta into corners vs. the rest of the lap.
+
+**Consistency** runs the same metrics over all stored laps of driver A or B and shows the lap-to-lap spread (σ) of braking point, minimum speed and pickup, plus the average time lost against the driver's own best pass through each corner. Braking points that vary by more than 10 m are shown in amber. Detection and metrics live in `shared/corners.ts`; thresholds are constants at the top of that file.
 
 ## Lap history
 
 The server stores lap times for every car (from the game's session history packet) and a full trace for every completed lap that has at least 80% of its samples. A lap that was already in progress when the server started or restarted won't have enough samples, so it gets no trace. Everything goes under `data/sessions/<uid>/`, so it survives server restarts.
 
-API: `GET /api/sessions`, `GET /api/sessions/:uid`, `GET /api/sessions/:uid/trace/:car/:lap`.
+Each trace stores, per 5 m bin: speed, throttle, brake, gear, rpm, steer, lap time, x/z position, lateral and longitudinal g, DRS, ERS store % and the lap-invalid flag. Traces recorded before the last four channels were added (format v1) just have them empty.
+
+API:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/sessions` | session list |
+| `GET /api/sessions/:uid` | lap times of every car |
+| `GET /api/sessions/:uid/trace/:car/:lap` | lap trace JSON (`?download=1` to save as a file) |
+| `GET /api/sessions/:uid/trace/:car/:lap.csv` | lap trace, one row per distance bin |
+| `GET /api/sessions/:uid/laps.csv` | lap and sector times of every car |
+| `GET /api/sessions/:uid/corners.csv[?ref=car-lap]` | per-corner metrics for every stored lap; corners come from `ref`, or by default the session's fastest valid lap |
+
+The same downloads are in the **Export** menu on the Compare screen.
 
 ## Latency
 
@@ -55,6 +80,8 @@ The server pushes a snapshot as soon as each CarTelemetry packet arrives, capped
 - `web/src/trace.ts`, `web/src/playback.ts`: time and distance lookups on stored traces, and the playback clock.
 - `web/src/views/`: `Live` and `Compare` screens. `web/src/components/Plot.tsx` is the shared uPlot wrapper.
 - `web/src/components/*`: one file per dashboard panel.
+- `shared/corners.ts`: corner detection and per-corner metrics (used by the Compare view and `corners.csv`). `server/export.ts`: CSV exports.
+- Styling: `styles.css` holds the existing panels. New UI uses Tailwind v4 (`web/src/tw.css`, without preflight so it doesn't restyle the old CSS). Theme colours map to the CSS variables: `bg-panel`, `text-muted`, `text-pos`, `border-border`, and so on.
 
 Adding a metric: decode it in `parser.ts`, add it to the type in `shared/types.ts`, then read it in a component with `useStore(s => s.snap?.player...)`.
 

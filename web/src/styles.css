@@ -32,7 +32,7 @@ body {
 
 /* ---------- layout ---------- */
 .app { height: 100vh; display: grid; grid-template-rows: 44px minmax(0, 1fr); }
-.grid {
+.live-grid {
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr) 340px;
   gap: 8px;
@@ -251,7 +251,7 @@ body {
 @media (max-width: 1200px) {
   body { overflow: auto; }
   .app { height: auto; min-height: 100vh; }
-  .grid { grid-template-columns: 1fr; }
+  .live-grid { grid-template-columns: 1fr; }
   .traces { height: 640px; }
   .trackmap { height: 340px; }
   .standings { max-height: 480px; }
@@ -265,6 +265,6 @@ body {
   .hint { display: none; }
 }
 @media (max-width: 480px) {
-  .grid { padding: 8px 16px; }
+  .live-grid { padding: 8px 16px; }
   .timing { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

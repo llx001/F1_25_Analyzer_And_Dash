@@ -12,7 +12,7 @@ export function Events() {
   return (
     <div className="events">
       {visible.map((e) => (
-        <div key={`${e.t}-${e.code}`} className={`event ev-${e.code}`}>
+        <div key={e.id} className={`event ev-${e.code}`}>
           <span className="ev-code mono">{e.code}</span>{e.text}
         </div>
       ))}

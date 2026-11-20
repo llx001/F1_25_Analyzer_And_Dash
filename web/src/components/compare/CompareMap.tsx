@@ -2,13 +2,16 @@
 // was faster through it. Both cars are drawn at the playback time.
 import { useEffect, useRef } from 'react';
 import type { LapTrace } from '../../../../shared/types';
+import type { Corner } from '../../../../shared/corners';
 import { A_COLOR, B_COLOR } from './colors';
 import { atTime, type TimeIndex } from '../../trace';
 import { usePlayback } from '../../playback';
 
 const SEGMENTS = 30;
 
-interface Props { trA: LapTrace | null; trB: LapTrace | null; ixA: TimeIndex | null; ixB: TimeIndex | null; }
+interface Props {
+  trA: LapTrace | null; trB: LapTrace | null; ixA: TimeIndex | null; ixB: TimeIndex | null; corners: Corner[];
+}
 
 export function CompareMap(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -22,7 +25,7 @@ export function CompareMap(props: Props) {
 
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      const { trA, trB, ixA, ixB } = live.current;
+      const { trA, trB, ixA, ixB, corners } = live.current;
       const dpr = window.devicePixelRatio || 1;
       const w = cv.clientWidth, h = cv.clientHeight;
       if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
@@ -39,7 +42,7 @@ export function CompareMap(props: Props) {
         if (x < minX) minX = x; if (x > maxX) maxX = x; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
       }
       if (!isFinite(minX)) return;
-      const pad = 14;
+      const pad = 24; // room for corner labels
       const s = Math.min((w - pad * 2) / (maxX - minX || 1), (h - pad * 2) / (maxZ - minZ || 1));
       const ox = (w - (maxX - minX) * s) / 2, oz = (h - (maxZ - minZ) * s) / 2;
       const px = (x: number) => (x - minX) * s + ox, pz = (z: number) => (z - minZ) * s + oz;
@@ -79,6 +82,20 @@ export function CompareMap(props: Props) {
       // Start/finish
       const i0 = xs.findIndex((x) => x != null);
       if (i0 >= 0) { ctx.fillStyle = '#fff'; ctx.fillRect(px(xs[i0]!) - 3, pz(zs[i0]!) - 3, 6, 6); }
+
+      // Corner names next to the apex, pushed outwards from the track's centre
+      const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
+      ctx.font = '10px ui-monospace, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const c of corners) {
+        const i = Math.round(c.apex / base.binM);
+        const x = xs[i], z = zs[i];
+        if (x == null || z == null) continue;
+        const dx = x - cx, dz = z - cz, len = Math.hypot(dx, dz) || 1;
+        ctx.fillStyle = c.flat ? '#6b7280' : '#9ca3af';
+        ctx.fillText(c.name, px(x) + (dx / len) * 14, pz(z) + (dz / len) * 14);
+      }
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
 
       // Cars at playback time
       const t = usePlayback.getState().t;

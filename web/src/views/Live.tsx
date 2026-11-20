@@ -7,7 +7,7 @@ import { Standings } from '../components/Standings';
 
 export function Live() {
   return (
-    <main className="grid">
+    <main className="live-grid">
       <section className="col col-left">
         <Cluster />
         <Tyres />

@@ -8,7 +8,8 @@ export const PLOT_COLORS = {
   grid: 'rgba(255,255,255,0.06)', axis: '#6b7280',
 };
 
-export interface Marker { x: number; color: string; }
+/** Vertical line at x. dashed + label are used for static annotations such as corner apices. */
+export interface Marker { x: number; color: string; dashed?: boolean; label?: string; }
 
 export interface PlotProps {
   title?: string;
@@ -61,15 +62,21 @@ export function Plot(props: PlotProps) {
             const ms = live.current.markers?.() ?? [];
             const ctx = u.ctx;
             ctx.save();
-            ctx.lineWidth = 1.5 * devicePixelRatio;
+            ctx.font = `${10 * devicePixelRatio}px ui-monospace, monospace`;
             for (const m of ms) {
               const x = u.valToPos(m.x, 'x', true);
               if (!isFinite(x)) continue;
               ctx.strokeStyle = m.color;
+              ctx.lineWidth = (m.dashed ? 1 : 1.5) * devicePixelRatio;
+              ctx.setLineDash(m.dashed ? [3 * devicePixelRatio, 3 * devicePixelRatio] : []);
               ctx.beginPath();
               ctx.moveTo(x, u.bbox.top);
               ctx.lineTo(x, u.bbox.top + u.bbox.height);
               ctx.stroke();
+              if (m.label) {
+                ctx.fillStyle = m.color;
+                ctx.fillText(m.label, x + 3 * devicePixelRatio, u.bbox.top + 10 * devicePixelRatio);
+              }
             }
             ctx.restore();
           },

@@ -34,6 +34,7 @@ export function TopBar() {
       <div className="brand"><span className="brand-mark" />F1 25 <b>TELEMETRY</b></div>
       <nav className="tabs">
         <button className={`tab ${view === 'live' ? 'active' : ''}`} onClick={() => setView('live')}>Live</button>
+        <button className={`tab ${view === 'race' ? 'active' : ''}`} onClick={() => setView('race')}>Race</button>
         <button className={`tab ${view === 'compare' ? 'active' : ''}`} onClick={() => setView('compare')}>Compare</button>
       </nav>
       <div className="topbar-info">
