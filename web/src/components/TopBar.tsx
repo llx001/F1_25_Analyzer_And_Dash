@@ -5,6 +5,7 @@ import { SAFETY_CAR, SESSION_TYPES, TRACKS, WEATHER } from '../../../shared/cons
 import { fmtClock } from '../format';
 import { closeSession } from '../api';
 import { ConfirmButton } from './ConfirmButton';
+import { VoiceToggle } from '../views/VoiceScreen';
 
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
@@ -78,6 +79,7 @@ export function TopBar() {
           title={`Kiosk (this device only): hide this bar on dash screens${screenOf(route)?.dash ? '' : ' (' + (kiosk ? 'on' : 'off') + ')'}. Tap the top-left corner or press Esc to bring it back.`}>
           Kiosk {kiosk ? 'on' : 'off'}
         </button>
+        <VoiceToggle />
         <button className="btn" onClick={toggleFullscreen} title="Toggle fullscreen (F)">{fs ? 'Exit full' : 'Fullscreen'}</button>
       </div>
     </header>

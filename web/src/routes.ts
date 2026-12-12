@@ -3,7 +3,7 @@
 //
 // URLs are #/<mode>/<screen>. #/ is the home menu. Every device keeps its own current screen.
 
-export type ModeId = 'practice' | 'trial' | 'race' | 'analysis' | 'tracks';
+export type ModeId = 'practice' | 'trial' | 'race' | 'analysis' | 'tracks' | 'voice';
 
 export interface ScreenDef {
   id: string;
@@ -61,6 +61,10 @@ export const MODES: ModeDef[] = [
   {
     id: 'tracks', label: 'Tracks', blurb: 'The track database',
     screens: [{ id: 'browser', label: 'Tracks', desc: 'What is known about each circuit, and what was recorded' }],
+  },
+  {
+    id: 'voice', label: 'Voice', blurb: 'Spoken race engineer, for the machine with the headset',
+    screens: [{ id: 'engineer', label: 'Engineer', desc: 'Turn speech on for this device, pick what gets called out, see the log', dash: true }],
   },
 ];
 

@@ -31,7 +31,7 @@ body {
 .pad { padding: 12px; }
 
 /* ---------- layout ---------- */
-.app { height: 100vh; display: grid; grid-template-rows: 44px minmax(0, 1fr); }
+.app { height: 100vh; display: grid; grid-template-rows: 44px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 .app.no-bar { grid-template-rows: minmax(0, 1fr); }
 /* Kiosk: an invisible tap target in the top-left corner brings the bar back. */
 .kiosk-corner { position: fixed; top: 0; left: 0; width: 56px; height: 56px; z-index: 20; background: none; border: 0; cursor: pointer; opacity: 0; }
@@ -59,14 +59,15 @@ body {
 
 /* ---------- top bar ---------- */
 .topbar {
-  display: flex; align-items: center; gap: 16px; padding: 0 12px;
+  display: flex; align-items: center; gap: 16px; padding: 0 12px; min-width: 0; overflow: hidden;
   border-bottom: 1px solid var(--border); background: #0e1115;
 }
 .brand { display: flex; align-items: center; gap: 8px; letter-spacing: 0.06em; white-space: nowrap; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; }
 .brand b { color: var(--accent); }
 .brand-mark { width: 4px; height: 18px; background: var(--accent); border-radius: 2px; }
-.topbar-info { display: flex; gap: 6px; flex: 1; overflow: hidden; white-space: nowrap; }
-.topbar-right { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.topbar-info { display: flex; gap: 6px; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+.topbar-right { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 1600px) { .status-text { display: none; } }
 .chip { padding: 3px 8px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; }
 .chip.strong { font-weight: 600; }
 .chip.suggest { display: inline-flex; align-items: center; gap: 6px; padding: 0 0 0 8px; color: #facc15; border-color: #facc1566; background: #facc1514; }

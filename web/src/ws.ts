@@ -3,6 +3,7 @@ import { pushEvent, useStore } from './store';
 import { laps } from './laps';
 import { race } from './race';
 import { trial } from './trial';
+import { voice } from './voice';
 
 // Connect straight to the Node server (skip the Vite proxy). In a production build the
 // page is served by that same server, so the current port is right.
@@ -31,10 +32,12 @@ export function connect() {
       laps.ingest(msg); // cheap, keeps every sample for the live trace
       race.ingest(msg); // gap trends for the Race dash
       trial.ingest(msg); // live corner analysis for the Trial view (must run after laps.ingest)
+      voice.ingest(msg, useStore.getState().liveMeta); // spoken calls (after race and trial)
       pending = msg;
       if (!raf) raf = requestAnimationFrame(flush);
     } else if (msg.type === 'event') {
       pushEvent(msg);
+      voice.onEvent(msg);
     } else if (msg.type === 'laps') {
       useStore.setState({ liveMeta: msg.meta });
     } else if (msg.type === 'sessions') {

@@ -17,6 +17,7 @@ import { Trend } from '../ui/Trend';
 import { RefSelector } from '../components/RefSelector';
 import { CornerStrip, NextCorner } from '../components/Coach';
 import { DeltaMap } from '../components/DeltaMap';
+import { targetOf, useTargetCfg } from '../target';
 
 const WHEELS = [{ i: 2, label: 'FL' }, { i: 3, label: 'FR' }, { i: 0, label: 'RL' }, { i: 1, label: 'RR' }];
 const DELTA_SCALE = 1; // s at full bar
@@ -40,6 +41,7 @@ export function Race() {
   const delta = laps.liveDelta();
   const me = snap?.cars.find((c) => c.isPlayer);
   const best = snap?.player.bestLapTimeMs ?? 0;
+  const cfg = useTargetCfg();
 
   if (!snap || !l) {
     return <main className="grid place-items-center text-muted text-lg">Waiting for the game… get out on track.</main>;
@@ -49,13 +51,15 @@ export function Race() {
   const fuel = st?.fuelRemainingLaps ?? null;
   const refMs = refLapMs();
   const predicted = delta != null && refMs ? refMs + delta * 1000 : 0;
+  const target = targetOf(meta?.cars.find((c) => c.isPlayer)?.laps ?? [], cfg);
+  const lastVsTarget = target && l.lastLapTimeMs > 0 ? (l.lastLapTimeMs - target.ms) / 1000 : null;
 
   return (
-    <main className="flex min-h-0 flex-col gap-2 overflow-auto p-2">
+    <main className="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overflow-x-hidden p-2">
       <Banner flag={st?.vehicleFiaFlags ?? 0} sc={sess?.safetyCarStatus ?? 0} pitLimiter={!!st?.pitLimiterStatus}
         invalid={!!l.currentLapInvalid} paused={!!sess?.gamePaused} />
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-[1fr_1.25fr_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)]">
         {/* ---- race position and gaps */}
         <section className="flex min-h-0 flex-col gap-2">
           <div className={`${card} flex items-end justify-between`}>
@@ -83,17 +87,19 @@ export function Race() {
           <div className={`${card} flex flex-1 flex-col justify-center text-center`}>
             <div className="flex items-center justify-center gap-2">
               <span className={label}>Δ vs</span>
-              <RefSelector storageKey="raceRefMode" fallback="best" />
+              <RefSelector storageKey="raceRefMode" fallback="target" />
             </div>
-            <div className={`font-mono text-[clamp(4rem,min(10vw,15vh),11rem)] font-bold leading-none ${deltaCls(delta)}`}>
+            <div className={`font-mono text-[clamp(3rem,min(7.5vw,15vh),11rem)] font-bold leading-none ${deltaCls(delta)}`}>
               {fmtDelta(delta, 2)}
             </div>
             <DeltaBar delta={delta} scale={DELTA_SCALE} size="lg" />
             <Trend trend={deltaTrend()} />
-            <div className="mt-2 grid grid-cols-4 gap-2 font-mono">
+            <div className="mt-2 grid grid-cols-5 gap-2 font-mono">
               <Stat k={l.currentLapInvalid ? 'Lap · invalid' : `Lap ${l.currentLapNum}`} v={fmtLap(l.currentLapTimeMs)} cls={l.currentLapInvalid ? 'text-neg' : ''} big />
               <Stat k="Predicted" v={predicted ? fmtLap(predicted) : '–'} cls={predicted && best && predicted < best ? 'text-best' : deltaCls(delta)} big />
-              <Stat k="Last" v={fmtLap(l.lastLapTimeMs)} cls={l.lastLapTimeMs && l.lastLapTimeMs === best ? 'text-best' : ''} big />
+              <Stat k={lastVsTarget != null ? `Last ${fmtDelta(lastVsTarget, 2)}` : 'Last'} v={fmtLap(l.lastLapTimeMs)}
+                cls={l.lastLapTimeMs && l.lastLapTimeMs === best ? 'text-best' : lastVsTarget == null ? '' : lastVsTarget <= 0.2 ? 'text-pos' : lastVsTarget > 0.6 ? 'text-neg' : 'text-amber-300'} big />
+              <Stat k={target ? `Target · ${target.n ? `avg ${target.n}` : 'set'}` : 'Target'} v={target ? fmtLap(target.ms) : '–'} big />
               <Stat k="Best" v={fmtLap(best)} cls="text-best" big />
             </div>
           </div>
@@ -103,7 +109,7 @@ export function Race() {
 
         {/* ---- track and car */}
         <section className="flex min-h-0 flex-col gap-2">
-          <div className={`${card} relative flex min-h-[14rem] flex-1 flex-col !p-1`}>
+          <div className={`${card} relative flex min-h-[14rem] flex-1 flex-col !p-1 !pt-7`}>
             <div className={`${label} absolute left-3 top-2`}>This lap <span className="font-normal normal-case tracking-normal">· <span className="text-pos">gain</span> / <span className="text-neg">loss</span> · <span className="text-best">○ reference</span></span></div>
             <DeltaMap />
           </div>
@@ -310,7 +316,7 @@ function Tower({ cars, me }: { cars: CarSummary[]; me?: CarSummary }) {
   if (!me) return null;
   const near = cars.filter((c) => Math.abs(c.position - me.position) <= TOWER_SPAN);
   return (
-    <div className="grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-4 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+    <div className="grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-4 lg:auto-cols-[minmax(0,1fr)] lg:grid-flow-col lg:grid-cols-none">
       {near.map((c) => {
         const tyre = TYRES[c.tyre];
         return (

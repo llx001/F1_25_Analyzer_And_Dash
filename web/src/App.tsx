@@ -1,3 +1,4 @@
+import { VoiceReference, VoiceUnlock } from './views/VoiceScreen';
 import { Component, useEffect, type ReactNode } from 'react';
 import { peekBar, useStore } from './store';
 import { screenOf } from './routes';
@@ -40,6 +41,8 @@ export function App() {
       {hideBar ? <button className="kiosk-corner" aria-label="Show the menu bar" title="Tap for the menu (Esc)" onClick={() => peekBar(true)} /> : <TopBar />}
       <Boundary key={`${route.mode}/${route.screen}`}>{Screen ? <Screen /> : <Home />}</Boundary>
       <Events />
+      <VoiceUnlock />
+      <VoiceReference />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useStore } from '../store';
 import { laps } from '../laps';
 import { fetchTrace } from '../api';
 import { fmtLap } from '../format';
+import { scaleTrace, shapeLap, targetOf, useTargetCfg } from '../target';
 import type { LapRecord, SessionMeta } from '../../../shared/types';
 
 type Target = { car: number; lap: number; label: string } | null;
@@ -43,29 +44,51 @@ interface Props {
   /** localStorage key for the remembered choice (each screen keeps its own). */
   storageKey?: string;
   /** Mode used until the user picks one. */
-  fallback?: 'last' | 'best' | 'session';
+  fallback?: 'last' | 'best' | 'session' | 'target';
 }
+
+/** Selectors on screen right now. The voice engineer only loads its own reference when there is none. */
+let mounted = 0;
+export const selectorsMounted = () => mounted;
+
+/** Keep laps' reference on the lap `mode` names (last, best, session or c:car:lap). */
+export function useReference(mode: string, enabled = true) {
+  const meta = useStore((s) => s.liveMeta);
+  const cfg = useTargetCfg();
+  const target = useMemo(() => {
+    if (mode !== 'target') return resolve(mode, meta);
+    // Target pace: the clean lap closest to the target, stretched to the target time.
+    const me = meta?.cars.find((c) => c.isPlayer);
+    const t = me && targetOf(me.laps, cfg);
+    const lap = me && t ? shapeLap(me.laps, t) : undefined;
+    if (me && t && lap) return { car: me.idx, lap: lap.lap, label: `Target ${fmtLap(t.ms)}`, scaleTo: Math.round(t.ms) };
+    const best = resolve('best', meta); // no clean laps yet (lap 1, 2): use the best lap meanwhile
+    return best && { ...best, label: `${best.label} · no target yet` };
+  }, [mode, meta, cfg]);
+  useEffect(() => { if (enabled) laps.followLastLap = mode === 'last'; }, [mode, enabled]);
+  useEffect(() => {
+    if (!enabled || !meta || !target) return;
+    let cancelled = false;
+    const scaleTo = 'scaleTo' in target ? target.scaleTo : 0;
+    fetchTrace(meta.uid, target.car, target.lap)
+      .then((tr) => { if (!cancelled) laps.setRef(scaleTo ? scaleTrace(tr, scaleTo) : tr, target.label); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [enabled, meta?.uid, target?.car, target?.lap, target?.label]);
+}
+
+export const readRefMode = (storageKey: string, fallback: string) => {
+  try { return localStorage.getItem(storageKey) ?? fallback; } catch { return fallback; }
+};
 
 export function RefSelector({ storageKey = 'refMode', fallback = 'last' }: Props) {
   const meta = useStore((s) => s.liveMeta);
-  const [mode, setMode] = useState(() => {
-    try { return localStorage.getItem(storageKey) ?? fallback; } catch { return fallback; }
-  });
-  const target = useMemo(() => resolve(mode, meta), [mode, meta]);
-
+  const [mode, setMode] = useState(() => readRefMode(storageKey, fallback));
+  useReference(mode);
+  useEffect(() => { mounted++; return () => { mounted--; }; }, []);
   useEffect(() => {
     try { localStorage.setItem(storageKey, mode.includes(':') ? fallback : mode); } catch { /* ignore */ }
-    laps.followLastLap = mode === 'last';
   }, [mode, storageKey, fallback]);
-
-  useEffect(() => {
-    if (!meta || !target) return;
-    let cancelled = false;
-    fetchTrace(meta.uid, target.car, target.lap)
-      .then((tr) => { if (!cancelled) laps.setRef(tr, target.label); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [meta?.uid, target?.car, target?.lap, target?.label]);
 
   const cars = meta?.cars.filter((c) => c.laps.some((l) => l.hasTrace)) ?? [];
 
@@ -74,6 +97,7 @@ export function RefSelector({ storageKey = 'refMode', fallback = 'last' }: Props
       <option value="last">Previous lap</option>
       <option value="best">My best lap</option>
       <option value="session">Session fastest</option>
+      <option value="target">Target pace</option>
       {cars.map((c) => (
         <optgroup key={c.idx} label={c.isPlayer ? `${c.name} (you)` : c.name}>
           {c.laps.filter((l) => l.hasTrace).map((l) => (

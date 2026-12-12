@@ -55,15 +55,32 @@ The top bar has the mode switcher, the screens of the current mode, the session 
 | | Map | Track map with every car. |
 | Time Trial | Coach | For hotlapping. Everything is measured against one reference lap (your PB by default). Live delta with a bar and a "gaining/losing over the last 100 m" trend, predicted lap, sector table with your best sectors and the **ideal lap**, the **next corner** with a countdown to the reference braking point, a corner strip that fills in green/red as you drive, and after every lap the corners where you gained or lost most, with the reason. |
 | | Delta | Just the delta, huge, with a bar and trend: for a screen next to the wheel. A dash screen. |
-| Race | Dash | A glance-able dash: rev lights, flags, position and lap, gaps ahead/behind with a per-lap trend and DRS hint, delta, gear and speed, tyres, fuel margin, ERS, DRS, and the cars three places either side. A dash screen. |
+| Race | Dash | A glance-able dash without what the game already shows (no speed, gear or rev lights): flags, position and lap, gaps ahead/behind with a per-lap trend and DRS hint, the delta to a reference lap (picker on the dash, your best by default) with predicted lap, live sectors coloured purple/green/yellow with the running sector's own delta, the next corner with the reference braking point, a track map painted green/red where this lap gains or loses time with a ghost of the reference, a corner-by-corner strip, tyres (wear, temps, pressure, brakes), fuel, ERS, damage, and the cars three places either side. A dash screen. |
+| | Pace | Same as Analysis → Pace, for the race in progress. |
 | | Tower | The whole field: gap to the leader, interval, last and best lap, tyre and age, pit state. |
-| | Strategy | For now the numbers the game gives (fuel, tyre wear, stops), burn and wear per lap from the stored lap history, the track's pit loss, and the per-lap table. The pit planner comes later. |
+| | Strategy | **Race pace target** for consistency: a rolling average of your last N clean laps (default 5), the average of the current stint, or a time you set. Lap 1, in/out laps, invalid and safety-car laps never count, and laps more than 2% (adjustable) off the median are ignored as mistakes. Shows the target, spread, last lap vs target, % of laps within ±0.3 s, and a bar per lap against the target as it was before that lap. Pick **Target pace** in any reference dropdown (default on the Race dash) to run the live delta against it; the voice engineer uses it for lap calls in races. Also fuel, tyre wear and burn per lap, pit loss and the per-lap table. |
 | | Map | Track map. |
 | Analysis | Sessions | The session browser, see below. |
 | | Compare | Pick drivers A and B (the same driver twice compares two of your own laps). Lap and sector times, lap-time trend, overlaid traces, a track map coloured by who was faster in each mini-sector, and playback (Space = play/pause, ←/→ = seek, click a chart to jump). |
+| | Pace | Turn by turn and sector by sector for one driver over a session (live or stored): the lap cut into corners and straights, a laps × segments heatmap of time lost against the best pass, the **ideal lap** from the best of every segment, sector best/average/spread, the biggest opportunities with the reason, and one corner in detail (speed, throttle and brake of every lap). Also under Practice, Time Trial and Race. |
 | Tracks | Tracks | Read-only view of the track database: what is seed data and what was recorded, with the outline. |
+| Voice | Engineer | The spoken race engineer: switch speech on for this device, pick a voice, volume and what gets called out, and see the log of calls. See below. A dash screen. |
 
 Screens and modes are listed in `web/src/routes.ts` (pure data); `web/src/screens.tsx` maps them to components. To add a screen: write the component, add it to both.
+
+### Voice engineer (Voice → Engineer)
+
+Short spoken calls: lap times against your best ("Lap 12, 1 23.4, plus .31", "Personal best!"), purple and personal-best sectors, flags, safety car, penalties, and corner coaching ("Turn 4, lost .18, braked 8 metres earlier") against the reference lap. Every group can be switched off. Flags cut in over anything else.
+
+**In races** the engineer talks about the race, not every corner: lap time against the target pace, position and gaps with their trend at the line and again at half distance ("P5, gap ahead 1.4, closing .2, behind 2.1"), position changes, DRS range, rivals ahead or behind pitting, laps to go, tyre wear every 10% from 30% with the laps left to 70%, fuel every 5 laps (every lap when short), battery low and damage to any part. Corner coaching becomes one call per lap with the corner where most time went (or every corner losing 0.15 s or more, or off: Voice screen). Only purple sectors are called.
+
+**Speech is per device and off by default.** Every browser works out the calls and shows them in the log, but only a device where you switch speech on actually talks. So you can watch the dashboards on a laptop without speakers and hear the engineer on the game PC:
+
+1. Run the app as usual (on the laptop or anywhere on the LAN).
+2. On the game PC, open `http://<server-ip>:5025/#/voice/engineer` (or `:3025` with `npm start`) and click **Silent on this device** to turn it on. Use the **🔊 Voice** button in the top bar on any screen to toggle it quickly.
+3. Keep that page in its own small or minimised browser window rather than a background tab, so the browser doesn't put it to sleep while the game is in front. The sound goes to the PC's default output, so your headset.
+
+Browsers only allow speech after you have clicked the page once; after a reload a yellow "Tap to start the voice engineer" button appears until you do.
 
 ### Session browser (Analysis → Sessions)
 

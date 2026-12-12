@@ -10,6 +10,7 @@ import { Sessions } from './views/Sessions';
 import { Compare } from './views/Compare';
 import { Tracks } from './views/Tracks';
 import { Pace } from './views/Pace';
+import { VoiceScreen } from './views/VoiceScreen';
 import { Traces } from './components/Traces';
 import { TrackMap } from './components/TrackMap';
 import type { Route } from './routes';
@@ -34,6 +35,7 @@ const SCREENS: Record<string, ComponentType> = {
   'analysis/compare': Compare,
   'analysis/pace': Pace,
   'tracks/browser': Tracks,
+  'voice/engineer': VoiceScreen,
 };
 
 export const screenComponent = (r: Route) => SCREENS[`${r.mode}/${r.screen}`] ?? null;
