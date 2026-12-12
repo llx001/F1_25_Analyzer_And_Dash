@@ -88,6 +88,7 @@ export class TelemetryState {
           const prev = this.lap;
           this.lap = parseLapData(buf);
           this.detectCompletedLaps(prev);
+          this.detectSectorStarts(prev);
           this.trackBestLap();
           break;
         }
@@ -127,12 +128,29 @@ export class TelemetryState {
       const timeMs = b.lastLapTimeMs;
       const s1 = a.sector1Ms, s2 = a.sector2Ms;
       const p = this.participants[c];
+      const player = c === this.playerIdx;
+      const st = this.status[c], dmg = this.damage[c];
       this.history.lapCompleted(
         c,
-        { lap: a.currentLapNum, timeMs, s1, s2, s3: s1 && s2 && timeMs ? timeMs - s1 - s2 : 0, valid: !a.currentLapInvalid },
-        p?.name ?? '', p?.teamId ?? 255, c === this.playerIdx,
+        {
+          lap: a.currentLapNum, timeMs, s1, s2, s3: s1 && s2 && timeMs ? timeMs - s1 - s2 : 0, valid: !a.currentLapInvalid,
+          // strategy columns: what the car was running as it crossed the line
+          tyreVisual: st?.visualTyreCompound, tyreAge: st?.tyresAgeLaps, position: a.carPosition,
+          pitted: a.pitStatus > 0 || b.pitStatus > 0 || b.numPitStops > a.numPitStops,
+          ...(player && st ? { fuelEnd: st.fuelInTank } : {}),
+          ...(player && dmg ? { wearAvg: dmg.tyresWear.reduce((x, y) => x + y, 0) / 4 } : {}),
+        },
+        p?.name ?? '', p?.teamId ?? 255, player,
       );
     }
+  }
+
+  /** Where the player's sector 2 and 3 start, for the track database (only the first sighting is kept). */
+  private detectSectorStarts(prev: LapData[]) {
+    const a = prev[this.playerIdx], b = this.lap[this.playerIdx];
+    if (!a || !b || a.currentLapNum !== b.currentLapNum || b.pitStatus !== 0) return;
+    if (a.sector === 0 && b.sector === 1) this.history.sectorStart(2, b.lapDistance);
+    else if (a.sector === 1 && b.sector === 2) this.history.sectorStart(3, b.lapDistance);
   }
 
   private sampleTraces() {

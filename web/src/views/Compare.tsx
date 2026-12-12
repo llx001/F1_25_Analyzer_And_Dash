@@ -18,7 +18,8 @@ import { PlaybackBar } from '../components/compare/PlaybackBar';
 import { A_COLOR, B_COLOR } from '../components/compare/colors';
 import { CornerTable } from '../components/compare/CornerTable';
 import { Consistency } from '../components/compare/Consistency';
-import { cornerMetrics, detectCorners, type Corner } from '../../../shared/corners';
+import { cornerMetrics, cornersFor, type Corner } from '../../../shared/corners';
+import { useTrack } from '../useTrack';
 
 
 type Tab = 'laps' | 'corners' | 'consistency';
@@ -72,6 +73,19 @@ export function Compare() {
     });
   }, [meta]);
 
+  // A lap picked in the session browser: side A shows it, side B the same driver's best other lap.
+  const focus = useStore((s) => s.compareFocus);
+  useEffect(() => {
+    if (!focus || !meta || meta.uid !== focus.uid) return;
+    const c = carOf(meta, focus.car);
+    if (hasTracedLap(c, focus.lap)) {
+      const best = defaultLap(c);
+      const other = best != null && best !== focus.lap ? best : c?.laps.filter((l) => l.hasTrace && l.lap !== focus.lap).at(-1)?.lap ?? focus.lap;
+      setSel({ a: focus.car, lapA: focus.lap, b: focus.car, lapB: other });
+    }
+    useStore.setState({ compareFocus: null });
+  }, [focus, meta]);
+
   // ---- traces
   const [trA, setTrA] = useState<LapTrace | null>(null);
   const [trB, setTrB] = useState<LapTrace | null>(null);
@@ -85,7 +99,10 @@ export function Compare() {
 
   // ---- corners: detected once on the faster of the two loaded laps, so both share the same zones
   const ref = !trA ? trB : !trB ? trA : trB.timeMs > 0 && trB.timeMs < trA.timeMs ? trB : trA;
-  const corners = useMemo(() => (ref ? detectCorners(ref) : []), [ref]);
+  // ... unless the track database has stored corners, which are used as they are.
+  const track = useTrack(meta?.trackId);
+  const trackId = meta?.trackId;
+  const corners = useMemo(() => (ref && trackId != null ? cornersFor(trackId, ref) : []), [ref, trackId, track]);
   const mA = useMemo(() => (trA && corners.length ? cornerMetrics(trA, corners) : null), [trA, corners]);
   const mB = useMemo(() => (trB && corners.length ? cornerMetrics(trB, corners) : null), [trB, corners]);
   const refLabel = ref ? `${carOf(meta, ref.car)?.name ?? `Car ${ref.car + 1}`} L${ref.lap}` : '–';

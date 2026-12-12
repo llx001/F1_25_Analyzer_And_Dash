@@ -25,17 +25,38 @@ From a tablet or second screen: `http://<this-machine-ip>:5025`. The server prin
 | `npm start` | Builds the web app, and the server hosts it on `:3025` |
 | `npm run typecheck` | Type-checks web and server |
 
-Env vars: `UDP_PORT` (22025), `HTTP_PORT` (3025), `WEB_PORT` (5025, fixed: Vite exits if it is taken instead of picking another port), `BROADCAST_HZ` (60).
+Env vars: `UDP_PORT` (22025), `HTTP_PORT` (3025), `WEB_PORT` (5025, fixed: Vite exits if it is taken instead of picking another port), `BROADCAST_HZ` (60), `DB_PATH` (`data/telemetry.db`). Needs Node 22.13 or newer (the database is Node's built-in `node:sqlite`, no extra dependency).
 
 Record one session and replay it while you work on the UI, so you don't need to be in a car.
 
 ## Screens
 
-- **Live** (`/`): the dashboard. The traces compare your current lap with a reference lap, picked in the dropdown next to "Lap traces": your previous lap, your best lap, the session's fastest lap, or any stored lap of any car.
-- **Race** (`/#race`): a dash to read in a glance during a race, for a second screen or tablet. It shows rev lights, a flag/safety car/pit limiter banner, your position and lap, the gap to the cars ahead and behind with a per-lap trend (compared with the gap at the same point of the previous lap, so ▼ ahead = closing in) and a DRS-range hint, the delta, gear and speed, tyre wear and temperatures, fuel margin, ERS, DRS, and the cars three places either side of you. It has no charts and renders straight from each snapshot.
-- **Trial** (`/#trial`): for time trial and hotlapping. Everything is measured against one reference lap, your personal best by default (the dropdown has the other options, and the choice is remembered separately from the Live screen). It shows the live delta with a bar and a "gaining/losing over the last 100 m" trend, the predicted lap time, a sector table (this lap, the reference, your best sector times and the **ideal lap**, and your last laps, purple = your best sector), the **next corner** with a countdown to the reference braking point and its target minimum speed, a **corner strip** that fills in green/red as you drive through each corner, and after every lap the corners where you gained or lost the most time with the reason (braked earlier/later, apex speed, throttle pickup). Charts of delta, speed and pedals have the corner apexes marked. Corners come from `shared/corners.ts` (see below), so they are detected on the reference lap and need a stored trace. A corner is only scored if the lap has samples for it, so opening the page mid-lap won't show made-up numbers.
-- **Sessions** (`/#sessions`): the session manager. It shows the session being recorded (with an **End session** button) and every stored session, with Compare, Laps CSV, End and Delete per row. Delete asks for a second click. Tick rows (or the header box for all ended ones) to delete several at once.
-- **Compare** (`/#compare`): pick drivers A and B (the same driver twice compares two of your own laps). It shows lap and sector times side by side, a lap-time trend, overlaid traces, a track map colored by who was faster in each mini-sector, and playback (Space = play/pause, ←/→ = seek, click a chart to jump).
+The app is organised in **modes**, each with a few **screens**. The URL is `#/<mode>/<screen>`; `#/` is the home menu (big tiles, made for a tablet). **Every device remembers its own last screen** (localStorage), so a tablet that was left on the Race dash reopens there while your PC shows something else. The old links `#race`, `#trial`, `#compare` and `#sessions` still work. Back/Forward move between screens.
+
+The top bar has the mode switcher, the screens of the current mode, the session chips, and a per-device **Kiosk** toggle: with it on, the bar is hidden on dash screens (tap the top-left corner or press Esc to bring it back). When the game's session type doesn't match the mode you are in, a yellow chip offers to switch ("Race detected → open Race?"). It never switches by itself.
+
+| Mode | Screen | What it is |
+|---|---|---|
+| Practice | Overview | The original dashboard: cluster, tyres, timing, traces vs a reference lap, map, standings. The reference dropdown next to "Lap traces" offers your previous lap, your best, the session's fastest, or any stored lap. |
+| | Traces | The lap traces full screen. |
+| | Map | Track map with every car. |
+| Time Trial | Coach | For hotlapping. Everything is measured against one reference lap (your PB by default). Live delta with a bar and a "gaining/losing over the last 100 m" trend, predicted lap, sector table with your best sectors and the **ideal lap**, the **next corner** with a countdown to the reference braking point, a corner strip that fills in green/red as you drive, and after every lap the corners where you gained or lost most, with the reason. |
+| | Delta | Just the delta, huge, with a bar and trend: for a screen next to the wheel. A dash screen. |
+| Race | Dash | A glance-able dash: rev lights, flags, position and lap, gaps ahead/behind with a per-lap trend and DRS hint, delta, gear and speed, tyres, fuel margin, ERS, DRS, and the cars three places either side. A dash screen. |
+| | Tower | The whole field: gap to the leader, interval, last and best lap, tyre and age, pit state. |
+| | Strategy | For now the numbers the game gives (fuel, tyre wear, stops), burn and wear per lap from the stored lap history, the track's pit loss, and the per-lap table. The pit planner comes later. |
+| | Map | Track map. |
+| Analysis | Sessions | The session browser, see below. |
+| | Compare | Pick drivers A and B (the same driver twice compares two of your own laps). Lap and sector times, lap-time trend, overlaid traces, a track map coloured by who was faster in each mini-sector, and playback (Space = play/pause, ←/→ = seek, click a chart to jump). |
+| Tracks | Tracks | Read-only view of the track database: what is seed data and what was recorded, with the outline. |
+
+Screens and modes are listed in `web/src/routes.ts` (pure data); `web/src/screens.tsx` maps them to components. To add a screen: write the component, add it to both.
+
+### Session browser (Analysis → Sessions)
+
+- **Left:** search (name, notes, tags, track), filters for track, session type and date range, and the sessions grouped by date with the one being recorded on top. Tick rows to delete several at once.
+- **Right:** rename the session, add tags and notes (saved when you leave a field), see its facts, and review its laps (sectors, tyre and age, fuel at the line, tyre wear, position, pit). Every lap can be deleted (a cut or an off: its trace goes too and the best lap is recomputed) or opened in Compare. "All cars" shows every driver's laps. Actions: Compare, Laps CSV, **Export JSON**, End, Delete. Deleting asks for a second click.
+- **Import** (top left) adds a session from an Export JSON file, so sessions can be backed up or moved to another machine.
 
 ### Corner analysis (Compare → Corners / Consistency)
 
@@ -48,33 +69,55 @@ Corners are detected automatically on the faster of the two loaded laps (speed d
 
 **Consistency** runs the same metrics over all stored laps of driver A or B and shows the lap-to-lap spread (σ) of braking point, minimum speed and pickup, plus the average time lost against the driver's own best pass through each corner. Braking points that vary by more than 10 m are shown in amber. Detection and metrics live in `shared/corners.ts`; thresholds are constants at the top of that file.
 
-## Sessions
+## Sessions and the database
+
+Everything is stored in one SQLite file, `data/telemetry.db` (override with `DB_PATH`). It is created on first start. Sessions recorded by older versions under `data/sessions/*.json` are not imported; they are left on disk, unused.
 
 A session is recorded from the game's first Session packet until it is closed. It closes when:
 
 - the game sends **Session Ended**. The server waits 3 s first, so the final lap times from the last SessionHistory packets still make it in;
 - the game starts a **different session** (new session UID), e.g. you quit to the menu without a clean end;
-- you press **End session** in the top bar or on the Sessions screen.
+- you press **End session** in the top bar or in the session browser.
 
 A closed session keeps all its laps and traces but records nothing more, even if the game keeps sending packets for it. A session that ends with no laps is discarded. A session left open by a crash or a killed server shows as ended, with its last update as the end time; if the server restarts mid-session it simply resumes.
 
+The server stores lap times for every car (from the game's session history packet) and a full trace for every completed lap that has at least 80% of its samples. A lap that was already in progress when the server started or restarted won't have enough samples, so it gets no trace. It also stores, as each lap ends, the tyre compound and age, the car's position and whether it pitted; for your car also the fuel in the tank and the mean tyre wear. These are the history the strategy work builds on.
 
-The server stores lap times for every car (from the game's session history packet) and a full trace for every completed lap that has at least 80% of its samples. A lap that was already in progress when the server started or restarted won't have enough samples, so it gets no trace. Everything goes under `data/sessions/<uid>/`, so it survives server restarts.
+Each trace stores, per 5 m bin: speed, throttle, brake, gear, rpm, steer, lap time, x/z position, lateral and longitudinal g, DRS, ERS store % and the lap-invalid flag.
 
-Each trace stores, per 5 m bin: speed, throttle, brake, gear, rpm, steer, lap time, x/z position, lateral and longitudinal g, DRS, ERS store % and the lap-invalid flag. Traces recorded before the last four channels were added (format v1) just have them empty.
+Tables (`server/db.ts`, migrations tracked by `PRAGMA user_version`): `tracks`, `track_corners`, `sessions`, `cars`, `laps`, `traces`. Child tables cascade when a session is deleted. All SQL is in `server/repo.ts`.
 
-API:
+### Track database
+
+`shared/trackSeed.ts` has a starting row for each of the 27 circuits the game reports: country, length, turns, full-distance race laps, DRS zones and an approximate pit-lane loss. **These are approximate**, written from public knowledge. They are inserted at startup and refreshed from the file, except for fields that were recorded. Driving fills in the real values, and recorded values are never overwritten by the seed:
+
+- **Length:** the one the game reports.
+- **Outline:** from the first stored lap of yours with positions for the whole track. The browser uses it for the map (falling back to its own localStorage copy while it loads).
+- **Sector 2 and 3 start:** the lap distance where your sector changes, the first time it is seen.
+
+`track_corners` is empty for now. `cornersFor(trackId, refTrace)` in `shared/corners.ts` returns stored corners when a track has them and otherwise detects them on the reference lap, which is what Coach, Compare and `corners.csv` use.
+
+### API
+
+Changing requests (POST, PATCH, DELETE) must come from this server's own pages: a request with a foreign `Origin` header gets 403.
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/sessions` | session list (with `live` and `endedAt`) |
-| `POST /api/sessions/:uid/close` | end the session being recorded (409 if it already ended) |
-| `DELETE /api/sessions/:uid` | delete a session and its traces. Deleting the live one stops recording it |
+| `GET /api/sessions[?track=&type=&q=&from=&to=]` | session list, newest first (with `live`, `endedAt`, name, notes, tags). `from`/`to` are ms since epoch, `q` searches name, notes, tags and track name |
 | `GET /api/sessions/:uid` | lap times of every car |
+| `PATCH /api/sessions/:uid` | `{name?, notes?, tags?}` |
+| `DELETE /api/sessions/:uid` | delete a session and its traces. Deleting the live one stops recording it |
+| `POST /api/sessions/delete` | `{uids: []}`, delete several: `{deleted, failed}` |
+| `POST /api/sessions/:uid/close` | end the session being recorded (409 if it already ended) |
+| `DELETE /api/sessions/:uid/laps/:car/:lap` | delete one lap and its trace, recompute the best lap |
+| `GET /api/sessions/:uid/export.json` | the whole session with all traces |
+| `POST /api/sessions/import[?replace=1]` | add a session from an export file (409 if the uid is stored already, unless `replace`) |
 | `GET /api/sessions/:uid/trace/:car/:lap` | lap trace JSON (`?download=1` to save as a file) |
 | `GET /api/sessions/:uid/trace/:car/:lap.csv` | lap trace, one row per distance bin |
 | `GET /api/sessions/:uid/laps.csv` | lap and sector times of every car |
-| `GET /api/sessions/:uid/corners.csv[?ref=car-lap]` | per-corner metrics for every stored lap; corners come from `ref`, or by default the session's fastest valid lap |
+| `GET /api/sessions/:uid/corners.csv[?ref=car-lap]` | per-corner metrics for every stored lap; corners are the track's stored ones, else detected on `ref` (default: the session's fastest valid lap) |
+| `GET /api/tracks` | the 27+ tracks with what is recorded |
+| `GET /api/tracks/:id` | one track with its outline and stored corners |
 
 The same downloads are in the **Export** menu on the Compare screen.
 
@@ -88,10 +131,10 @@ The server pushes a snapshot as soon as each CarTelemetry packet arrives, capped
 - `server/state.ts`: merges packets into one state and builds the `Snapshot` sent to clients.
 - `shared/types.ts`: the wire types shared by server and web. Change a type and both sides fail to typecheck until they match.
 - `shared/constants.ts`: track, team, tyre and session lookup tables.
-- `server/history.ts`: lap history and trace storage, and the read side of the API.
-- `web/src/laps.ts`: live current-lap trace and reference lap, binned every 5 m of lap distance, plus the live delta and the track outline (saved per track in localStorage).
+- `server/history.ts`: the session being recorded (in memory, written to the database about once a second) and the edit side of the API. `server/db.ts`: SQLite and migrations. `server/repo.ts`: all queries. `shared/trackSeed.ts`: the seed track data.
+- `web/src/laps.ts`: live current-lap trace and reference lap, binned every 5 m of lap distance, plus the live delta and the track outline (from the track database, with a localStorage copy as fallback).
 - `web/src/trace.ts`, `web/src/playback.ts`: time and distance lookups on stored traces, and the playback clock.
-- `web/src/views/`: `Live` and `Compare` screens. `web/src/components/Plot.tsx` is the shared uPlot wrapper.
+- `web/src/routes.ts`, `screens.tsx`, `store.ts`: modes, screens and routing. `web/src/views/`: one file per screen. `web/src/ui/`: bits shared by the Tailwind screens. `web/src/components/Plot.tsx` is the shared uPlot wrapper.
 - `web/src/components/*`: one file per dashboard panel.
 - `shared/corners.ts`: corner detection and per-corner metrics (used by the Compare view and `corners.csv`). `server/export.ts`: CSV exports.
 - Styling: `styles.css` holds the existing panels. New UI uses Tailwind v4 (`web/src/tw.css`, without preflight so it doesn't restyle the old CSS). Theme colours map to the CSS variables: `bg-panel`, `text-muted`, `text-pos`, `border-border`, and so on.

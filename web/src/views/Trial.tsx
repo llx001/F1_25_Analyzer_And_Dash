@@ -10,10 +10,11 @@ import { Plot, kmFmt, type PlotProps } from '../components/Plot';
 import { RefSelector } from '../components/RefSelector';
 import { subscribeLive } from '../components/Traces';
 import type { LapRecord, LapData, SessionMeta } from '../../../shared/types';
+import { card, label } from '../ui/style';
+import { DeltaBar } from '../ui/DeltaBar';
+import { Trend } from '../ui/Trend';
 
 const DELTA_SCALE = 0.5; // s at full bar
-const label = 'text-[11px] font-semibold uppercase tracking-[0.12em] text-muted';
-const card = 'rounded-xl border border-border bg-panel p-3 min-h-0 min-w-0';
 const cls = (d: number | null | undefined) => (d == null ? '' : d <= 0 ? 'text-pos' : 'text-neg');
 
 export function Trial() {
@@ -49,7 +50,7 @@ export function Trial() {
         <div className="text-center">
           <div className={label}>Δ vs {laps.refLabel || 'reference'}</div>
           <div className={`font-mono text-[clamp(3.5rem,8vw,7rem)] font-bold leading-none ${cls(delta)}`}>{fmtDelta(delta)}</div>
-          <DeltaBar delta={delta} />
+          <DeltaBar delta={delta} scale={DELTA_SCALE} size="lg" />
           <Trend trend={trend} />
         </div>
 
@@ -85,28 +86,6 @@ export function Trial() {
 }
 
 // ---------------------------------------------------------------- delta
-
-function DeltaBar({ delta }: { delta: number | null }) {
-  const w = delta == null ? 0 : Math.min(1, Math.abs(delta) / DELTA_SCALE) * 50;
-  return (
-    <div className="relative mx-auto mt-3 h-3 w-full max-w-xl rounded bg-white/5">
-      <div className="absolute left-1/2 top-[-3px] h-[18px] w-px bg-white/30" />
-      {delta != null && (
-        <div className={`absolute top-0 h-full rounded ${delta <= 0 ? 'right-1/2 bg-pos' : 'left-1/2 bg-neg'}`} style={{ width: `${w}%` }} />
-      )}
-    </div>
-  );
-}
-
-function Trend({ trend }: { trend: number | null }) {
-  if (trend == null) return <div className="mt-1 h-5 text-xs text-muted">&nbsp;</div>;
-  const quiet = Math.abs(trend) < 0.005;
-  return (
-    <div className={`mt-1 h-5 font-mono text-xs ${quiet ? 'text-muted' : cls(trend)}`}>
-      {quiet ? '■ holding' : trend < 0 ? '▼ gaining' : '▲ losing'} {fmtDelta(trend)} s over the last 100 m
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------- sectors
 

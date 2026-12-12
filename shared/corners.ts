@@ -91,6 +91,21 @@ function smooth(a: Float64Array, w: number): Float64Array {
   return out;
 }
 
+// ---- stored corners (the track database). Whoever loads a track row (the server, or the web app after
+// GET /api/tracks/:id) registers its corners here; cornersFor() then prefers them over detection.
+const stored = new Map<number, Corner[]>();
+
+/** Register (or, with null/empty, forget) the corners stored for a track. */
+export function setStoredCorners(trackId: number, corners: Corner[] | null) {
+  if (corners?.length) stored.set(trackId, corners);
+  else stored.delete(trackId);
+}
+
+/** Corner zones for a track: the stored ones when there are any, else detected on the reference lap. */
+export function cornersFor(trackId: number, refTrace: LapTrace): Corner[] {
+  return stored.get(trackId) ?? detectCorners(refTrace);
+}
+
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Corner zones from one (reference) lap. */

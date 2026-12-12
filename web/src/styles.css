@@ -32,6 +32,9 @@ body {
 
 /* ---------- layout ---------- */
 .app { height: 100vh; display: grid; grid-template-rows: 44px minmax(0, 1fr); }
+.app.no-bar { grid-template-rows: minmax(0, 1fr); }
+/* Kiosk: an invisible tap target in the top-left corner brings the bar back. */
+.kiosk-corner { position: fixed; top: 0; left: 0; width: 56px; height: 56px; z-index: 20; background: none; border: 0; cursor: pointer; opacity: 0; }
 .live-grid {
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr) 340px;
@@ -59,13 +62,18 @@ body {
   display: flex; align-items: center; gap: 16px; padding: 0 12px;
   border-bottom: 1px solid var(--border); background: #0e1115;
 }
-.brand { display: flex; align-items: center; gap: 8px; letter-spacing: 0.06em; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 8px; letter-spacing: 0.06em; white-space: nowrap; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; }
 .brand b { color: var(--accent); }
 .brand-mark { width: 4px; height: 18px; background: var(--accent); border-radius: 2px; }
 .topbar-info { display: flex; gap: 6px; flex: 1; overflow: hidden; white-space: nowrap; }
 .topbar-right { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .chip { padding: 3px 8px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; }
 .chip.strong { font-weight: 600; }
+.chip.suggest { display: inline-flex; align-items: center; gap: 6px; padding: 0 0 0 8px; color: #facc15; border-color: #facc1566; background: #facc1514; }
+.chip.suggest button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 3px 0; }
+.chip.suggest button.x { padding: 3px 8px; color: var(--muted); }
+.tabs.sub { background: transparent; border-color: transparent; }
+@media (max-width: 1180px) { .topbar-info, .status-text { display: none; } .topbar { gap: 10px; } }
 .chip.warn { color: #f59e0b; border-color: #f59e0b55; }
 .chip.sc { color: #111; background: #facc15; border-color: #facc15; font-weight: 700; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
@@ -158,6 +166,7 @@ body {
 
 /* ---------- track map ---------- */
 .trackmap { height: 42%; display: flex; flex-direction: column; }
+.trackmap.full { height: 100%; }
 .trackmap-canvas { flex: 1; width: 100%; min-height: 0; }
 
 /* ---------- standings ---------- */
@@ -285,3 +294,7 @@ body {
 .sess-table .actions > * + * { margin-left: 4px; }
 .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--border); color: var(--muted); }
 .badge.live { color: #fff; background: var(--accent); border-color: var(--accent); }
+
+/* tower / strategy tables */
+.sess-table.tower td { padding: 8px 10px; }
+.sess-table tr.me td { background: rgba(225, 6, 0, 0.14); }

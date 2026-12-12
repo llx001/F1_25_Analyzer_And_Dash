@@ -6,6 +6,9 @@ import { race, type RaceSide } from '../race';
 import { fmtDelta, fmtLap, fmtSector, tyreTempColor, wearColor } from '../format';
 import { ERS_MAX_J, ERS_MODES, FUEL_MIX, SAFETY_CAR, TYRES, teamColor } from '../../../shared/constants';
 import type { CarSummary, CarTelemetry } from '../../../shared/types';
+import { card, label } from '../ui/style';
+import { Stat } from '../ui/Stat';
+import { DeltaBar } from '../ui/DeltaBar';
 
 const LEDS = 15;
 const ledColor = (i: number) => (i < 5 ? '#22c55e' : i < 10 ? '#ef4444' : '#a855f7');
@@ -13,8 +16,6 @@ const WHEELS = [{ i: 2, label: 'FL' }, { i: 3, label: 'FR' }, { i: 0, label: 'RL
 const DELTA_SCALE = 1; // s at full bar
 const TOWER_SPAN = 3; // cars shown either side of the player
 
-const label = 'text-[11px] font-semibold uppercase tracking-[0.12em] text-muted';
-const card = 'rounded-xl border border-border bg-panel p-3 min-h-0 min-w-0';
 
 export function Race() {
   const snap = useStore((s) => s.snap);
@@ -22,7 +23,7 @@ export function Race() {
   const t = snap?.player.telemetry, l = snap?.player.lap, st = snap?.player.status, d = snap?.player.damage;
   const sess = snap?.session;
   // totalLaps is only meaningful when it covers the current lap (quali/practice report 1 or a placeholder)
-  const total = (sess?.totalLaps ?? 0) >= (snap?.player.lap?.currentLapNum ?? 0) ? sess!.totalLaps : 0;
+  const total = (sess?.totalLaps ?? 0) >= (snap?.player.lap?.currentLapNum ?? 0) ? (sess?.totalLaps ?? 0) : 0;
   const delta = laps.liveDelta();
   const me = snap?.cars.find((c) => c.isPlayer);
   const myLaps = meta?.cars.find((c) => c.isPlayer)?.laps.filter((x) => x.timeMs > 0).slice(-5).reverse() ?? [];
@@ -71,7 +72,7 @@ export function Race() {
             <div className={`font-mono text-[clamp(3rem,6vw,5.5rem)] font-bold leading-none ${delta == null ? 'text-muted' : delta <= 0 ? 'text-pos' : 'text-neg'}`}>
               {fmtDelta(delta, 2)}
             </div>
-            <DeltaBar delta={delta} />
+            <DeltaBar delta={delta} scale={DELTA_SCALE} />
           </div>
           <div className="flex items-end gap-6">
             <div className="font-mono text-[clamp(6rem,14vw,12rem)] font-extrabold leading-[0.85]">{gear}</div>
@@ -244,18 +245,6 @@ function GapCard({ title, side, ahead }: { title: string; side: RaceSide | null;
   );
 }
 
-function DeltaBar({ delta }: { delta: number | null }) {
-  const w = delta == null ? 0 : Math.min(1, Math.abs(delta) / DELTA_SCALE) * 50;
-  return (
-    <div className="relative mx-auto mt-2 h-2.5 w-full max-w-md rounded bg-white/5">
-      <div className="absolute left-1/2 top-[-3px] h-4 w-px bg-white/30" />
-      {delta != null && (
-        <div className={`absolute top-0 h-full rounded ${delta <= 0 ? 'right-1/2 bg-pos' : 'left-1/2 bg-neg'}`} style={{ width: `${w}%` }} />
-      )}
-    </div>
-  );
-}
-
 function Pedals({ t }: { t?: CarTelemetry | null }) {
   const bar = (v: number, color: string) => (
     <div className="h-3 flex-1 overflow-hidden rounded bg-white/5">
@@ -265,15 +254,6 @@ function Pedals({ t }: { t?: CarTelemetry | null }) {
   return (
     <div className="flex w-full max-w-md items-center gap-2 text-[10px] font-semibold text-muted">
       BRK {bar(t?.brake ?? 0, 'var(--neg)')} {bar(t?.throttle ?? 0, 'var(--pos)')} THR
-    </div>
-  );
-}
-
-function Stat({ k, v, cls = '', big }: { k: string; v: string; cls?: string; big?: boolean }) {
-  return (
-    <div className="min-w-0 rounded-lg bg-panel-2 px-2 py-1.5 text-center">
-      <div className="truncate text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">{k}</div>
-      <div className={`truncate font-mono font-bold ${big ? 'text-xl' : 'text-base'} ${cls}`}>{v}</div>
     </div>
   );
 }

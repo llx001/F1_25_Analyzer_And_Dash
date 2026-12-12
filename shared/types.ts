@@ -197,12 +197,21 @@ export interface LapRecord {
   s3: number;
   valid: boolean;
   hasTrace: boolean; // a full telemetry trace is stored for this lap
+  // Strategy data captured as the lap ended. Missing on laps recorded before it existed and on laps
+  // that were refined from the session history alone. fuelEnd and wearAvg are player only.
+  tyreVisual?: number; // visual compound, see TYRES
+  tyreAge?: number; // laps on this set
+  fuelEnd?: number; // kg in the tank at the line
+  wearAvg?: number; // mean tyre wear %, 0..100
+  position?: number;
+  pitted?: boolean; // the car was in the pit lane during this lap
 }
 
 export interface CarLaps {
   idx: number;
   name: string;
   teamId: number;
+  raceNumber?: number;
   isPlayer: boolean;
   laps: LapRecord[];
   bestLap: number; // lap number of best valid lap, 0 if none
@@ -217,6 +226,12 @@ export interface SessionMeta {
   updatedAt: number;
   /** Set when the session was closed (the game sent Session Ended, a new session replaced it, or the user ended it). */
   endedAt?: number;
+  weather?: number;
+  playerCar?: number;
+  /** Set by the user in the session browser. */
+  name?: string;
+  notes?: string;
+  tags?: string[];
   cars: CarLaps[];
 }
 
@@ -233,6 +248,70 @@ export interface SessionListItem {
   bestMs: number;
   /** This is the session being recorded right now. */
   live: boolean;
+  name: string;
+  notes: string;
+  tags: string[];
+}
+
+/** Query of GET /api/sessions. */
+export interface SessionFilter {
+  track?: number;
+  type?: number;
+  q?: string;
+  from?: number; // ms since epoch, started at or after
+  to?: number;
+}
+
+// ---------- Track database ----------
+
+export type TrackSource = 'seed' | 'recorded';
+
+export interface TrackInfo {
+  id: number;
+  name: string;
+  country: string | null;
+  lengthM: number | null;
+  turns: number | null;
+  raceLaps: number | null;
+  pitLossS: number | null;
+  /** A count (seed) or a list of [start, end] lap distances in metres (recorded in the dev editor). */
+  drsZones: number | [number, number][] | null;
+  sector2M: number | null;
+  sector3M: number | null;
+  hasOutline: boolean;
+  /** 'recorded' as soon as any field was recorded or edited. */
+  source: TrackSource;
+  /** Where each field came from, for the fields that were recorded. Everything else is seed data. */
+  recorded: string[];
+  corners: number;
+  updatedAt: number;
+}
+
+export interface StoredCorner {
+  id: number; // 0-based
+  name: string;
+  entry: number;
+  apex: number;
+  exit: number;
+  flat: boolean;
+}
+
+export interface TrackDetail extends TrackInfo {
+  /** Points every OUTLINE_STEP_M metres of lap distance from the start line, game world x/z. */
+  outline: [number, number][] | null;
+  cornerList: StoredCorner[];
+}
+
+/** Spacing of the stored track outline points. */
+export const OUTLINE_STEP_M = 10;
+
+/** Format of GET /api/sessions/:uid/export.json and POST /api/sessions/import. */
+export interface SessionExport {
+  format: 'f1-telemetry-session';
+  version: 1;
+  exportedAt: number;
+  meta: SessionMeta;
+  traces: { car: number; lap: number; v: number; binM: number; n: number; ch: LapTrace['ch'] }[];
 }
 
 /**

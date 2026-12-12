@@ -3,7 +3,8 @@
 // on the lap in progress and compared with the reference: time gained/lost, braking point, minimum speed.
 // When a lap ends, the whole lap is analysed (this adds the throttle pickup, which needs distance after the corner).
 import type { LapTrace, Snapshot } from '../../shared/types';
-import { cornerMetrics, detectCorners, type Corner, type CornerMetric } from '../../shared/corners';
+import { cornerMetrics, cornersFor, type Corner, type CornerMetric } from '../../shared/corners';
+import { loadTrack } from './api';
 import { BIN_M } from '../../shared/constants';
 import { laps, type Trace } from './laps';
 
@@ -116,11 +117,16 @@ class Trial {
     this.live = []; this.lastLap = null;
     this.lapNum = -1; this.settled = 0; this.seenFinished = laps.finishedSeq; this.invalid = false;
     this.version++;
+    // Stored corners (track database) replace the detected ones once the track has loaded.
+    const key = this.key;
+    loadTrack(laps.trackId).then((t) => {
+      if (key === this.key && t.cornerList.length && this.refTrace) this.setRef(this.refTrace);
+    }).catch(() => { /* detection keeps working without the database */ });
   }
 
   private setRef(tr: LapTrace) {
     this.refTrace = tr;
-    this.corners = detectCorners(tr);
+    this.corners = cornersFor(laps.trackId, tr);
     this.refMetrics = this.corners.length ? cornerMetrics(tr, this.corners) : null;
     this.live = [];
     this.settled = 0; // re-measure what has been driven so far against the new reference

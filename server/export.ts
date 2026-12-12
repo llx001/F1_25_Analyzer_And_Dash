@@ -1,9 +1,9 @@
 // CSV exports of stored laps for analysis outside the dashboard (Excel, pandas, ...).
-import fs from 'node:fs';
 import { TRACE_CHANNELS, type LapTrace, type SessionMeta } from '../shared/types.ts';
 import { TRACKS } from '../shared/constants.ts';
-import { cornerMetrics, detectCorners } from '../shared/corners.ts';
+import { cornerMetrics } from '../shared/corners.ts';
 import type { History } from './history.ts';
+import { cornersFor } from './repo.ts';
 
 const cell = (v: unknown): string => {
   if (v == null || (typeof v === 'number' && !isFinite(v))) return '';
@@ -18,9 +18,7 @@ export const fileBase = (m: SessionMeta) =>
   `${(TRACKS[m.trackId] ?? `track${m.trackId}`).replace(/[^\w-]+/g, '_')}-${m.uid}`;
 
 export function readTrace(h: History, uid: string, car: number, lap: number): LapTrace | null {
-  const p = h.tracePath(uid, car, lap);
-  if (!p) return null;
-  try { return JSON.parse(fs.readFileSync(p, 'utf8')) as LapTrace; } catch { return null; }
+  try { return h.getTrace(uid, car, lap); } catch { return null; }
 }
 
 /** One row per distance bin, all channels (missing channels in old traces are empty). */
@@ -53,7 +51,7 @@ export function cornersCsv(h: History, m: SessionMeta, ref?: { car: number; lap:
   }
   const refTrace = ref && readTrace(h, m.uid, ref.car, ref.lap);
   if (!refTrace) return null;
-  const corners = detectCorners(refTrace);
+  const corners = cornersFor(m.trackId, refTrace); // the track's stored corners, else detected on the reference lap
   const rows: unknown[][] = [];
   for (const c of m.cars) for (const l of c.laps) {
     if (!l.hasTrace) continue;

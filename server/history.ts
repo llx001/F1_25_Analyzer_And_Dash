@@ -1,17 +1,14 @@
 // Lap history: lap times for every car plus a full telemetry trace per completed lap.
-// Persisted under data/sessions/<uid>/ so it survives server restarts (tsx watch reloads).
-//   meta.json            SessionMeta (lap times for all cars)
-//   <car>-<lap>.json     LapTrace (channels binned by lap distance)
-import fs from 'node:fs';
-import path from 'node:path';
+// The session being recorded lives in memory (`meta`) and is written to SQLite (see repo.ts) about once
+// a second, so it survives server restarts (tsx watch reloads) and is also what the stored-session API reads.
 import {
-  TRACE_CHANNELS, TRACE_VERSION, type CarLaps, type LapRecord, type LapTrace, type Participant, type SessionInfo,
-  type SessionListItem, type SessionMeta, type TraceChannel,
+  TRACE_CHANNELS, TRACE_VERSION, type CarLaps, type LapRecord, type LapTrace, type Participant, type SessionExport,
+  type SessionFilter, type SessionInfo, type SessionListItem, type SessionMeta, type TraceChannel,
 } from '../shared/types.ts';
 import { BIN_M, binCount } from '../shared/constants.ts';
 import type { HistoryLap } from './parser.ts';
+import * as repo from './repo.ts';
 
-export const DATA_ROOT = path.resolve('data/sessions');
 const MIN_COVERAGE = 0.8; // fraction of bins needed to keep a lap trace
 
 export type CarFrame = Record<TraceChannel, number> & { lapNum: number; lapDistance: number };
@@ -30,7 +27,7 @@ const ROUND: Record<TraceChannel, number> = {
   gLat: 100, gLong: 100, drs: 1, ers: 10, invalid: 1,
 };
 
-const validUid = (uid: string) => /^\d+$/.test(uid);
+const validUid = repo.validUid;
 
 /** After the game's Session Ended event, SessionHistory packets still carry the final lap times. */
 const END_GRACE_MS = 3000;
@@ -42,6 +39,12 @@ export class History {
   private bufs: (Buf | null)[] = [];
   private dirty = false;
   private changed = false;
+  /** Laps changed since the last write, as lapKey(car, lap). */
+  private dirtyLaps = new Set<string>();
+  /** Laps the user deleted from the live session: the game keeps sending them, they must not come back. */
+  private removedLaps = new Set<string>();
+  private pendingTraces: { row: repo.TraceRow; player: boolean }[] = [];
+  private outlineDone = false;
   private endTimer: NodeJS.Timeout | null = null;
   /** A deleted session's uid: the game keeps sending packets for it, which must not bring it back. */
   private removedUid = '';
@@ -50,30 +53,32 @@ export class History {
     private onChange: (meta: SessionMeta | null) => void,
     private onListChange: () => void,
   ) {
-    fs.mkdirSync(DATA_ROOT, { recursive: true });
+    repo.init();
     setInterval(() => this.flush(), 1000).unref();
   }
 
   /** Recording: there is a session and it has not been closed. */
   get active() { return !!this.meta && !this.meta.endedAt; }
 
-  private dir(uid = this.meta!.uid) { return path.join(DATA_ROOT, uid); }
-
-  /** Called whenever a Session packet arrives. Loads an existing session from disk after a restart. */
+  /** Called whenever a Session packet arrives. Loads an existing session from the database after a restart. */
   begin(uid: string, s: SessionInfo) {
     if (!s.trackLength || !validUid(uid) || this.meta?.uid === uid || this.removedUid === uid) return;
     this.close(); // the game moved on to another session
     this.flush();
-    const file = path.join(this.dir(uid), 'meta.json');
-    this.meta = fs.existsSync(file)
-      ? (JSON.parse(fs.readFileSync(file, 'utf8')) as SessionMeta)
-      : { uid, trackId: s.trackId, trackLength: s.trackLength, sessionType: s.sessionType,
-          startedAt: Date.now(), updatedAt: Date.now(), cars: [] };
+    this.meta = repo.loadMeta(uid) ?? {
+      uid, trackId: s.trackId, trackLength: s.trackLength, sessionType: s.sessionType, weather: s.weather,
+      startedAt: Date.now(), updatedAt: Date.now(), cars: [],
+    };
     this.n = binCount(this.meta.trackLength);
     this.bufs = [];
+    this.dirtyLaps.clear(); this.removedLaps.clear(); this.pendingTraces = [];
     this.changed = true;
+    // The game reports the real track length: it wins over the seed. Unknown circuits get a row.
+    repo.ensureTrack(s.trackId);
+    repo.recordTrackField(s.trackId, 'length_m', s.trackLength, false);
+    this.outlineDone = repo.hasOutline(s.trackId);
     this.onListChange();
-    console.log(`[history] session ${uid} (${this.meta.cars.reduce((a, c) => a + c.laps.length, 0)} laps on disk${this.meta.endedAt ? ', already ended' : ''})`);
+    console.log(`[history] session ${uid} (${this.meta.cars.reduce((a, c) => a + c.laps.length, 0)} laps stored${this.meta.endedAt ? ', already ended' : ''})`);
   }
 
   /**
@@ -111,18 +116,19 @@ export class History {
   /** Delete a stored session and all its traces. The session being recorded can be deleted too. */
   remove(uid: string): boolean {
     if (!validUid(uid)) return false;
-    const current = this.meta?.uid === uid; // may not be on disk yet
-    if (!current && !fs.existsSync(this.dir(uid))) return false;
+    const current = this.meta?.uid === uid; // may not be stored yet
+    if (!current && !repo.sessionExists(uid)) return false;
     if (current) {
       if (this.endTimer) { clearTimeout(this.endTimer); this.endTimer = null; }
       // Drop it from memory first, so the periodic flush can't write it back.
       this.meta = null;
       this.bufs = [];
       this.dirty = this.changed = false;
+      this.dirtyLaps.clear(); this.pendingTraces = [];
       this.removedUid = uid;
       this.onChange(null);
     }
-    fs.rmSync(this.dir(uid), { recursive: true, force: true });
+    repo.deleteSession(uid);
     this.onListChange();
     console.log(`[history] session ${uid} deleted`);
     return true;
@@ -141,15 +147,26 @@ export class History {
 
   setParticipants(list: Participant[], playerIdx: number) {
     if (!this.meta || !this.active) return;
+    if (this.meta.playerCar !== playerIdx) { this.meta.playerCar = playerIdx; this.dirty = this.changed = true; }
     for (const c of this.meta.cars) {
       const p = list[c.idx];
       const name = p?.name || c.name;
       const teamId = p?.teamId ?? c.teamId;
+      const raceNumber = p?.raceNumber ?? c.raceNumber;
       const isPlayer = c.idx === playerIdx;
-      if (name !== c.name || teamId !== c.teamId || isPlayer !== c.isPlayer) {
-        Object.assign(c, { name, teamId, isPlayer });
+      if (name !== c.name || teamId !== c.teamId || isPlayer !== c.isPlayer || raceNumber !== c.raceNumber) {
+        Object.assign(c, { name, teamId, isPlayer, raceNumber });
         this.dirty = this.changed = true;
       }
+    }
+  }
+
+  /** The player crossed into sector 2 or 3 at this lap distance: the track database records it once. */
+  sectorStart(sector: 2 | 3, dist: number) {
+    if (!this.active || dist <= 0) return;
+    const col = sector === 2 ? 'sector2_m' : 'sector3_m';
+    if (repo.recordTrackField(this.meta!.trackId, col, Math.round(dist * 10) / 10, true)) {
+      console.log(`[tracks] ${col} of track ${this.meta!.trackId} recorded: ${dist.toFixed(1)} m`);
     }
   }
 
@@ -165,11 +182,13 @@ export class History {
   }
 
   /** A car crossed the line. rec comes from LapData (session history packets refine it later). */
-  lapCompleted(idx: number, rec: Omit<LapRecord, 'hasTrace'>, name: string, teamId: number, isPlayer: boolean) {
-    if (!this.active) return;
+  lapCompleted(
+    idx: number, rec: Omit<LapRecord, 'hasTrace'>, name: string, teamId: number, isPlayer: boolean,
+  ) {
+    if (!this.active || this.removedLaps.has(repo.lapKey(idx, rec.lap))) return;
     const b = this.bufs[idx];
     const hasTrace = !!b && b.lapNum === rec.lap && b.count / this.n >= MIN_COVERAGE && rec.timeMs > 0;
-    if (hasTrace) this.writeTrace(idx, rec, b!);
+    if (hasTrace) this.queueTrace(idx, rec, b!, isPlayer);
     this.bufs[idx] = null;
     const c = this.car(idx);
     if (c.name.startsWith('Car ') && name) Object.assign(c, { name, teamId, isPlayer });
@@ -182,9 +201,10 @@ export class History {
     laps.forEach((h, i) => {
       if (h.timeMs <= 0) return;
       const lap = i + 1;
+      if (this.removedLaps.has(repo.lapKey(idx, lap))) return;
       const old = this.meta!.cars.find((c) => c.idx === idx)?.laps.find((l) => l.lap === lap);
       if (old && old.timeMs === h.timeMs && old.s1 === h.s1 && old.s2 === h.s2 && old.s3 === h.s3 && old.valid === h.valid) return;
-      this.upsert(idx, { lap, ...h, hasTrace: old?.hasTrace ?? false });
+      this.upsert(idx, { ...old, lap, ...h, hasTrace: old?.hasTrace ?? false }); // keeps the strategy columns
     });
   }
 
@@ -193,65 +213,133 @@ export class History {
     const k = c.laps.findIndex((l) => l.lap === rec.lap);
     if (k >= 0) c.laps[k] = rec;
     else { c.laps.push(rec); c.laps.sort((a, b) => a.lap - b.lap); }
-    let best: LapRecord | null = null;
-    for (const l of c.laps) if (l.valid && l.timeMs > 0 && (!best || l.timeMs < best.timeMs)) best = l;
-    c.bestLap = best?.lap ?? 0;
+    c.bestLap = bestLapOf(c);
+    this.dirtyLaps.add(repo.lapKey(idx, rec.lap));
     this.dirty = this.changed = true;
   }
 
-  private writeTrace(idx: number, rec: Omit<LapRecord, 'hasTrace'>, b: Buf) {
+  /** Keep the trace until the next write, so it lands in the same transaction as its lap. */
+  private queueTrace(idx: number, rec: Omit<LapRecord, 'hasTrace'>, b: Buf, player: boolean) {
     const ch = {} as LapTrace['ch'];
     for (const c of TRACE_CHANNELS) {
       const k = ROUND[c];
       ch[c] = Array.from(b.ch[c], (v) => (Number.isNaN(v) ? null : Math.round(v * k) / k));
     }
-    const trace: LapTrace = { v: TRACE_VERSION, uid: this.meta!.uid, car: idx, lap: rec.lap, timeMs: rec.timeMs, binM: BIN_M, n: this.n, ch };
-    fs.mkdirSync(this.dir(), { recursive: true });
-    fs.writeFile(path.join(this.dir(), `${idx}-${rec.lap}.json`), JSON.stringify(trace), (err) => {
-      if (err) console.error('[history] trace write failed', err.message);
-    });
+    this.pendingTraces.push({ row: { car: idx, lap: rec.lap, v: TRACE_VERSION, binM: BIN_M, n: this.n, ch }, player });
+  }
+
+  /** Write what changed to the database (one transaction). Does not notify clients. */
+  persist() {
+    const m = this.meta;
+    if (!m || (!this.dirty && !this.pendingTraces.length)) return;
+    m.updatedAt = Date.now();
+    const traces = this.pendingTraces;
+    this.pendingTraces = [];
+    try {
+      repo.tx(() => {
+        repo.saveSession(m, this.dirtyLaps);
+        for (const t of traces) repo.putTrace(m.uid, t.row);
+      });
+    } catch (err) {
+      console.error('[history] write failed:', (err as Error).message);
+      this.pendingTraces = [...traces, ...this.pendingTraces];
+      return;
+    }
+    this.dirtyLaps.clear();
+    this.dirty = false;
+    // The first clean player lap of a track without an outline provides it.
+    if (!this.outlineDone) {
+      for (const t of traces) {
+        if (!t.player) continue;
+        const tr: LapTrace = { v: t.row.v, uid: m.uid, car: t.row.car, lap: t.row.lap, timeMs: 0, binM: t.row.binM, n: t.row.n, ch: t.row.ch };
+        if (repo.recordOutline(m.trackId, tr)) { console.log(`[tracks] outline of track ${m.trackId} recorded`); this.outlineDone = true; break; }
+      }
+    }
   }
 
   flush() {
     if (!this.meta) return;
-    if (this.dirty) {
-      this.meta.updatedAt = Date.now();
-      fs.mkdirSync(this.dir(), { recursive: true });
-      fs.writeFileSync(path.join(this.dir(), 'meta.json'), JSON.stringify(this.meta));
-      this.dirty = false;
-    }
+    this.persist();
     if (this.changed) { this.changed = false; this.onChange(this.meta); }
   }
 
-  // ---- read API
-  list(): SessionListItem[] {
-    const out: SessionListItem[] = [];
-    for (const uid of fs.readdirSync(DATA_ROOT)) {
-      const m = this.getMeta(uid);
-      if (!m) continue;
-      const laps = m.cars.reduce((a, c) => a + c.laps.length, 0);
-      const current = uid === this.meta?.uid;
-      if (!laps && !current) continue;
-      const live = current && this.active;
-      const me = m.cars.find((c) => c.isPlayer);
-      out.push({ uid, trackId: m.trackId, sessionType: m.sessionType, startedAt: m.startedAt,
-        updatedAt: m.updatedAt, laps, live,
-        // Left open by a crash or a killed server: the last update is the best guess for when it ended.
-        endedAt: live ? null : m.endedAt ?? m.updatedAt,
-        bestMs: me?.laps.find((l) => l.lap === me.bestLap)?.timeMs ?? 0 });
+  // ---- edit API (the session browser)
+
+  /** Rename / annotate a stored session. */
+  patch(uid: string, p: { name?: string; notes?: string; tags?: string[] }): boolean {
+    if (this.meta?.uid === uid) {
+      this.persist();
+      if (p.name != null) this.meta.name = p.name;
+      if (p.notes != null) this.meta.notes = p.notes;
+      if (p.tags != null) this.meta.tags = p.tags;
+      this.changed = true;
     }
-    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+    if (!repo.patchSession(uid, p)) return false;
+    this.flush();
+    this.onListChange();
+    return true;
+  }
+
+  /** Delete one lap (and its trace) of a stored session, e.g. a lap with a cut or an off. */
+  removeLap(uid: string, car: number, lap: number): boolean {
+    if (!validUid(uid) || !Number.isInteger(car) || !Number.isInteger(lap)) return false;
+    const m = this.meta;
+    if (m?.uid === uid) {
+      this.persist();
+      const c = m.cars.find((x) => x.idx === car);
+      if (!c?.laps.some((l) => l.lap === lap)) return false;
+      c.laps = c.laps.filter((l) => l.lap !== lap);
+      c.bestLap = bestLapOf(c);
+      this.removedLaps.add(repo.lapKey(car, lap));
+      this.dirtyLaps.delete(repo.lapKey(car, lap));
+      this.pendingTraces = this.pendingTraces.filter((t) => t.row.car !== car || t.row.lap !== lap);
+      this.changed = true;
+    }
+    const best = repo.deleteLap(uid, car, lap);
+    if (best == null && m?.uid !== uid) return false;
+    this.flush();
+    this.onListChange();
+    return true;
+  }
+
+  /** Add a session from an export file. Returns its uid; throws 'exists' if it is already stored. */
+  import(x: SessionExport, replace = false): string {
+    if (x?.meta?.uid && this.meta?.uid === String(x.meta.uid)) throw new Error('exists'); // the session being recorded or just ended
+    const uid = repo.importSession(x, replace);
+    this.onListChange();
+    return uid;
+  }
+
+  // ---- read API
+  list(filter: SessionFilter = {}): SessionListItem[] {
+    this.persist();
+    const liveUid = this.active ? this.meta!.uid : undefined;
+    return repo.listSessions(filter, this.meta?.uid).map((s) => {
+      const live = s.uid === liveUid;
+      // Left open by a crash or a killed server: the last update is the best guess for when it ended.
+      return { ...s, live, endedAt: live ? null : s.endedAt ?? s.updatedAt };
+    });
   }
 
   getMeta(uid: string): SessionMeta | null {
     if (this.meta?.uid === uid) return this.meta;
-    if (!validUid(uid)) return null;
-    try { return JSON.parse(fs.readFileSync(path.join(this.dir(uid), 'meta.json'), 'utf8')); } catch { return null; }
+    return repo.loadMeta(uid);
   }
 
-  tracePath(uid: string, car: number, lap: number): string | null {
-    if (!validUid(uid) || !Number.isInteger(car) || !Number.isInteger(lap)) return null;
-    const p = path.join(this.dir(uid), `${car}-${lap}.json`);
-    return fs.existsSync(p) ? p : null;
+  /** The stored trace of a lap as a JSON string, or null. */
+  getTraceJson(uid: string, car: number, lap: number): string | null {
+    if (this.meta?.uid === uid) this.persist(); // a lap that just ended may still be waiting to be written
+    return repo.getTraceJson(uid, car, lap);
   }
+
+  getTrace(uid: string, car: number, lap: number): LapTrace | null {
+    const j = this.getTraceJson(uid, car, lap);
+    return j ? (JSON.parse(j) as LapTrace) : null;
+  }
+}
+
+function bestLapOf(c: CarLaps): number {
+  let best: LapRecord | null = null;
+  for (const l of c.laps) if (l.valid && l.timeMs > 0 && (!best || l.timeMs < best.timeMs)) best = l;
+  return best?.lap ?? 0;
 }

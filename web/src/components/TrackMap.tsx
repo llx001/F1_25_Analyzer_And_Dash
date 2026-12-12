@@ -7,7 +7,7 @@ import { teamColor } from '../../../shared/constants';
 const FLIP_X = false;
 const FLIP_Z = false;
 
-export function TrackMap() {
+export function TrackMap({ full }: { full?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -88,7 +88,7 @@ export function TrackMap() {
   }, []);
 
   return (
-    <div className="panel trackmap">
+    <div className={`panel trackmap ${full ? 'full' : ''}`}>
       <div className="panel-title">Track</div>
       <canvas ref={canvas} className="trackmap-canvas" />
     </div>

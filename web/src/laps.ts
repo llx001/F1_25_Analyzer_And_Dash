@@ -4,6 +4,8 @@
 // so both laps share an x-axis. Also builds the track outline from every car's position.
 import type { LapTrace, Snapshot } from '../../shared/types';
 import { BIN_M, binCount } from '../../shared/constants';
+import { expandOutline } from '../../shared/outline';
+import { reloadTrack } from './api';
 
 export const CHANNELS = ['speed', 'throttle', 'brake', 'gear', 'rpm', 'steer', 'time'] as const;
 export type Channel = (typeof CHANNELS)[number];
@@ -34,6 +36,8 @@ class Laps {
   dist = 0; // player lap distance (m)
   outline: ([number, number] | null)[] = [];
   outlineFilled = 0;
+  /** The track database already has the outline: no need to keep a copy in localStorage. */
+  private serverOutline = false;
   private lastSave = 0;
 
   private init(n: number, trackId: number) {
@@ -46,8 +50,19 @@ class Laps {
     this.finished = null;
     this.lapNum = -1;
     this.trackId = trackId;
+    // The server's outline (track database) wins. Until it arrives, or if the server has none yet, use the copy in
+    // localStorage and whatever the cars draw as they drive.
     this.outline = this.loadOutline(trackId, n);
     this.outlineFilled = this.outline.filter(Boolean).length;
+    this.serverOutline = false;
+    const key = this.key;
+    reloadTrack(trackId).then((t) => {
+      if (key !== this.key || !t.outline?.length) return;
+      this.outline = expandOutline(t.outline, n, BIN_M);
+      this.outlineFilled = n;
+      this.serverOutline = true;
+      this.version++;
+    }).catch(() => { /* server unreachable: keep the local outline */ });
   }
 
   ingest(s: Snapshot) {
@@ -67,7 +82,7 @@ class Laps {
       const b = Math.floor(c.lapDistance / BIN_M);
       if (b < n && !this.outline[b]) { this.outline[b] = [c.x, c.z]; this.outlineFilled++; }
     }
-    if (this.outlineFilled > n * 0.9 && Date.now() - this.lastSave > 10000) this.saveOutline();
+    if (!this.serverOutline && this.outlineFilled > n * 0.9 && Date.now() - this.lastSave > 10000) this.saveOutline();
 
     if (!t || !l) return;
     if (l.currentLapNum !== this.lapNum) {
