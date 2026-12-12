@@ -6,6 +6,19 @@ A LAN dashboard for F1 25 UDP telemetry. No auth and no accounts.
 F1 25 ──UDP :22025──▶ Node server (parse + aggregate) ──WebSocket /ws @60Hz──▶ React dashboard
 ```
 
+## Vibe coded
+
+This whole project is **vibe coded**: it was built for fun, mostly by prompting an AI coding assistant and
+keeping whatever worked. Nobody reviewed it line by line, there are no tests to speak of, and the numbers it shows
+(deltas, corner times, fuel, tyre wear, gaps, ideal laps) are best-effort estimates from the game's UDP feed, not
+official or verified data.
+
+**No responsibility is taken for anything.** The software is provided as is, without warranty of any kind. Use it at
+your own risk: if it crashes, shows wrong numbers, loses your sessions, or makes you brake too late into Turn 1, that's
+on you. It has no authentication, so only run it on a network you trust.
+
+It's a fun project, not a product. Enjoy it, fork it, break it.
+
 ## Run
 
 ```bash
