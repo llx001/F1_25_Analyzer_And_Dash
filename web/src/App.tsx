@@ -4,6 +4,7 @@ import { Events } from './components/Events';
 import { Live } from './views/Live';
 import { Compare } from './views/Compare';
 import { Race } from './views/Race';
+import { Trial } from './views/Trial';
 import { Sessions } from './views/Sessions';
 
 export function App() {
@@ -11,7 +12,7 @@ export function App() {
   return (
     <div className="app">
       <TopBar />
-      {view === 'live' ? <Live /> : view === 'race' ? <Race /> : view === 'sessions' ? <Sessions /> : <Compare />}
+      {view === 'live' ? <Live /> : view === 'race' ? <Race /> : view === 'trial' ? <Trial /> : view === 'sessions' ? <Sessions /> : <Compare />}
       <Events />
     </div>
   );

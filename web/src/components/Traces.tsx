@@ -46,7 +46,7 @@ const CHARTS: Def[] = [
 ];
 
 /** Redraw when new samples arrive, at most once per animation frame. */
-const subscribeLive: PlotProps['subscribe'] = (update) => {
+export const subscribeLive: PlotProps['subscribe'] = (update) => {
   let raf = 0, lastV = -1;
   const loop = () => {
     raf = requestAnimationFrame(loop);

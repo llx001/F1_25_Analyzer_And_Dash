@@ -37,6 +37,7 @@ export function TopBar() {
       <nav className="tabs">
         <button className={`tab ${view === 'live' ? 'active' : ''}`} onClick={() => setView('live')}>Live</button>
         <button className={`tab ${view === 'race' ? 'active' : ''}`} onClick={() => setView('race')}>Race</button>
+        <button className={`tab ${view === 'trial' ? 'active' : ''}`} onClick={() => setView('trial')}>Trial</button>
         <button className={`tab ${view === 'compare' ? 'active' : ''}`} onClick={() => setView('compare')}>Compare</button>
         <button className={`tab ${view === 'sessions' ? 'active' : ''}`} onClick={() => setView('sessions')}>Sessions</button>
       </nav>

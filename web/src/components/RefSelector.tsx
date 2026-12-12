@@ -9,7 +9,6 @@ import type { LapRecord, SessionMeta } from '../../../shared/types';
 
 type Target = { car: number; lap: number; label: string } | null;
 
-const STORAGE_KEY = 'refMode';
 
 function resolve(mode: string, meta: SessionMeta | null): Target {
   if (!meta) return null;
@@ -40,17 +39,24 @@ function resolve(mode: string, meta: SessionMeta | null): Target {
     ? { car, lap, label: c.isPlayer ? `Lap ${lap}` : `${c.name} L${lap}` } : null;
 }
 
-export function RefSelector() {
+interface Props {
+  /** localStorage key for the remembered choice (each screen keeps its own). */
+  storageKey?: string;
+  /** Mode used until the user picks one. */
+  fallback?: 'last' | 'best' | 'session';
+}
+
+export function RefSelector({ storageKey = 'refMode', fallback = 'last' }: Props) {
   const meta = useStore((s) => s.liveMeta);
   const [mode, setMode] = useState(() => {
-    try { return localStorage.getItem(STORAGE_KEY) ?? 'last'; } catch { return 'last'; }
+    try { return localStorage.getItem(storageKey) ?? fallback; } catch { return fallback; }
   });
   const target = useMemo(() => resolve(mode, meta), [mode, meta]);
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, mode.includes(':') ? 'last' : mode); } catch { /* ignore */ }
+    try { localStorage.setItem(storageKey, mode.includes(':') ? fallback : mode); } catch { /* ignore */ }
     laps.followLastLap = mode === 'last';
-  }, [mode]);
+  }, [mode, storageKey, fallback]);
 
   useEffect(() => {
     if (!meta || !target) return;

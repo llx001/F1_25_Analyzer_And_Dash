@@ -22,6 +22,12 @@ class Laps {
   cur: Trace = emptyTrace(0);
   ref: Trace = emptyTrace(0);
   refLabel = '';
+  /** The reference lap as stored (all channels), or null while it is loading or when following the last lap. */
+  refFull: LapTrace | null = null;
+  /** The lap that just ended, as recorded live. finishedSeq bumps each time a lap ends. */
+  finished: Trace | null = null;
+  finishedNum = 0;
+  finishedSeq = 0;
   /** When true the finished lap becomes the reference immediately (server copy replaces it ~1s later). */
   followLastLap = true;
   lapNum = -1;
@@ -36,6 +42,8 @@ class Laps {
     this.cur = emptyTrace(n);
     this.ref = emptyTrace(n);
     this.refLabel = '';
+    this.refFull = null;
+    this.finished = null;
     this.lapNum = -1;
     this.trackId = trackId;
     this.outline = this.loadOutline(trackId, n);
@@ -63,8 +71,14 @@ class Laps {
 
     if (!t || !l) return;
     if (l.currentLapNum !== this.lapNum) {
+      if (this.lapNum !== -1) {
+        this.finished = this.cur;
+        this.finishedNum = this.lapNum;
+        this.finishedSeq++;
+      }
       if (this.followLastLap && this.lapNum !== -1 && l.currentLapNum === this.lapNum + 1) {
         this.ref = this.cur;
+        this.refFull = null; // the stored copy replaces it in about a second
         this.refLabel = `Lap ${this.lapNum}`;
       }
       this.cur = emptyTrace(n);
@@ -87,8 +101,9 @@ class Laps {
 
   /** Use a stored lap as the reference. */
   setRef(tr: LapTrace | null, label: string) {
-    if (!tr || tr.n !== this.n) { this.ref = emptyTrace(this.n); this.refLabel = ''; }
+    if (!tr || tr.n !== this.n) { this.ref = emptyTrace(this.n); this.refLabel = ''; this.refFull = null; }
     else {
+      this.refFull = tr;
       this.ref = Object.fromEntries(CHANNELS.map((c) => [c, tr.ch[c]])) as Trace;
       this.refLabel = label;
     }

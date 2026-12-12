@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { GameEvent, SessionMeta, Snapshot } from '../../shared/types';
 
 export type Conn = 'connecting' | 'open' | 'closed';
-export type View = 'live' | 'race' | 'compare' | 'sessions';
+export type View = 'live' | 'race' | 'trial' | 'compare' | 'sessions';
 
 interface State {
   snap: Snapshot | null;
@@ -15,7 +15,7 @@ interface State {
   view: View;
 }
 
-const VIEWS: View[] = ['race', 'compare', 'sessions'];
+const VIEWS: View[] = ['race', 'trial', 'compare', 'sessions'];
 const initialView = (): View => VIEWS.find((v) => location.hash === `#${v}`) ?? 'live';
 
 export const useStore = create<State>(() => ({
