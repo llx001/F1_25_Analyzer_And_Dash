@@ -9,6 +9,7 @@ import { Strategy } from './views/Strategy';
 import { Sessions } from './views/Sessions';
 import { Compare } from './views/Compare';
 import { Tracks } from './views/Tracks';
+import { Pace } from './views/Pace';
 import { Traces } from './components/Traces';
 import { TrackMap } from './components/TrackMap';
 import type { Route } from './routes';
@@ -19,15 +20,19 @@ const MapScreen = () => <main className="flex min-h-0 flex-col p-2"><TrackMap fu
 const SCREENS: Record<string, ComponentType> = {
   'practice/overview': Live,
   'practice/traces': TracesScreen,
+  'practice/pace': Pace,
   'practice/map': MapScreen,
   'trial/coach': Trial,
   'trial/delta': Delta,
+  'trial/pace': Pace,
   'race/dash': Race,
   'race/tower': Tower,
+  'race/pace': Pace,
   'race/strategy': Strategy,
   'race/map': MapScreen,
   'analysis/sessions': Sessions,
   'analysis/compare': Compare,
+  'analysis/pace': Pace,
   'tracks/browser': Tracks,
 };
 

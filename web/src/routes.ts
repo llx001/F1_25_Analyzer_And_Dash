@@ -28,6 +28,7 @@ export const MODES: ModeDef[] = [
     screens: [
       { id: 'overview', label: 'Overview', desc: 'Cluster, tyres, timing, traces, map and standings' },
       { id: 'traces', label: 'Traces', desc: 'Your lap against a reference, full screen' },
+      { id: 'pace', label: 'Pace', desc: 'Turn by turn and sector by sector: where each lap loses time, and why' },
       { id: 'map', label: 'Map', desc: 'Track map with every car' },
     ],
   },
@@ -36,6 +37,7 @@ export const MODES: ModeDef[] = [
     screens: [
       { id: 'coach', label: 'Coach', desc: 'Delta, sectors, corners and where the last lap was lost' },
       { id: 'delta', label: 'Delta', desc: 'Just the delta, huge: for a screen next to the wheel', dash: true },
+      { id: 'pace', label: 'Pace', desc: 'Turn by turn and sector by sector: where each lap loses time, and why' },
     ],
   },
   {
@@ -43,6 +45,7 @@ export const MODES: ModeDef[] = [
     screens: [
       { id: 'dash', label: 'Dash', desc: 'Position, gaps, tyres, fuel and ERS at a glance', dash: true },
       { id: 'tower', label: 'Tower', desc: 'Full standings with gaps, tyres and pit stops' },
+      { id: 'pace', label: 'Pace', desc: 'Turn by turn and sector by sector: where each lap loses time, and why' },
       { id: 'strategy', label: 'Strategy', desc: 'Fuel, tyre wear and pit window' },
       { id: 'map', label: 'Map', desc: 'Track map with every car' },
     ],
@@ -52,6 +55,7 @@ export const MODES: ModeDef[] = [
     screens: [
       { id: 'sessions', label: 'Sessions', desc: 'Browse, rename, export and delete sessions and laps' },
       { id: 'compare', label: 'Compare', desc: 'Two drivers or laps side by side' },
+      { id: 'pace', label: 'Pace', desc: 'Turn by turn and sector by sector: where each lap loses time, and why' },
     ],
   },
   {

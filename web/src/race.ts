@@ -2,6 +2,7 @@
 // The gap to the car ahead/behind is compared with the gap at the same point of the previous
 // lap (100 m buckets), so the trend updates continuously and reads as "seconds per lap".
 import type { CarSummary, Snapshot } from '../../shared/types';
+import { laps } from './laps';
 
 const BUCKET_M = 100;
 
@@ -21,11 +22,19 @@ class RaceTrend {
   private prev = new Map<number, Sample>();
   ahead: RaceSide | null = null;
   behind: RaceSide | null = null;
+  /** Live delta (s) when the current sector began, so the running sector can show its own delta. */
+  sectorStartDelta: number | null = null;
+  private sectorKey = '';
 
   ingest(s: Snapshot) {
     const l = s.player.lap;
     const me = s.cars.find((c) => c.isPlayer);
     if (!l || !me) { this.ahead = this.behind = null; return; }
+    const sk = `${l.currentLapNum}:${l.sector}`;
+    if (sk !== this.sectorKey) {
+      this.sectorKey = sk;
+      this.sectorStartDelta = l.sector === 0 ? 0 : laps.liveDelta(); // runs after laps.ingest
+    } else if (this.sectorStartDelta == null) this.sectorStartDelta = laps.liveDelta();
     if (l.currentLapNum !== this.lapNum) {
       // A new lap: the finished lap becomes the comparison. Skip gaps when we jumped laps (restart, flashback).
       this.prev = l.currentLapNum === this.lapNum + 1 ? this.cur : new Map();

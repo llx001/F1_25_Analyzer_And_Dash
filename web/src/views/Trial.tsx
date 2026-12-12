@@ -4,7 +4,7 @@
 // gained/lost as you drive through them, and a breakdown of where the last lap was won or lost.
 import { useStore } from '../store';
 import { laps } from '../laps';
-import { deltaTrend, trial, why, type CornerResult } from '../trial';
+import { deltaTrend, trial, why } from '../trial';
 import { fmtDelta, fmtLap, fmtSector } from '../format';
 import { Plot, kmFmt, type PlotProps } from '../components/Plot';
 import { RefSelector } from '../components/RefSelector';
@@ -12,6 +12,7 @@ import { subscribeLive } from '../components/Traces';
 import type { LapRecord, LapData, SessionMeta } from '../../../shared/types';
 import { card, label } from '../ui/style';
 import { DeltaBar } from '../ui/DeltaBar';
+import { CornerStrip, NextCorner } from '../components/Coach';
 import { Trend } from '../ui/Trend';
 
 const DELTA_SCALE = 0.5; // s at full bar
@@ -179,66 +180,6 @@ function Sectors({ l, meta }: { l: LapData; meta: SessionMeta | null }) {
   );
 }
 
-// ---------------------------------------------------------------- next corner
-
-function NextCorner({ dist }: { dist: number }) {
-  const len = laps.trackLength;
-  const up = len ? trial.upcoming(dist, len) : null;
-  const k = up?.corner.id ?? -1;
-  const ref = trial.refMetrics?.[k];
-  const last = trial.lastLap?.results[k];
-  // distance to the reference braking point, counting the wrap to the next lap
-  const brakeDist = up && ref?.brakePoint != null ? up.toEntry + (ref.brakePoint - up.corner.entry) : null;
-  const braking = !!up && brakeDist != null && brakeDist <= 0 && !up.inside;
-
-  return (
-    <section className={`${card} flex flex-col`}>
-      <div className={label}>Next corner</div>
-      {!up || !ref ? (
-        <div className="mt-3 text-sm text-muted">Corners are detected on the reference lap. Pick or finish a lap with a stored trace.</div>
-      ) : (
-        <>
-          <div className="mt-1 flex items-baseline gap-3">
-            <span className="font-mono text-5xl font-bold leading-none">{up.corner.name}</span>
-            <span className="font-mono text-lg text-muted">{up.inside ? 'in the corner' : `${Math.max(0, Math.round(up.toEntry))} m`}</span>
-          </div>
-          {ref.brakePoint != null && !up.inside ? (
-            <div className={`mt-2 rounded-lg px-3 py-2 text-center font-mono text-2xl font-bold ${braking ? 'bg-neg/20 text-neg' : 'bg-white/5'}`}>
-              {braking ? 'BRAKE' : `brake in ${Math.max(0, Math.round(brakeDist!))} m`}
-            </div>
-          ) : (
-            <div className="mt-2 rounded-lg bg-white/5 px-3 py-2 text-center font-mono text-lg text-muted">
-              {up.corner.flat ? 'flat out' : up.inside ? 'apex → pick up the throttle' : 'no braking'}
-            </div>
-          )}
-          <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <Stat k="Reference brake" v={ref.brakeToApex != null ? `${Math.round(ref.brakeToApex)} m` : '–'} sub="before apex" />
-            <Stat k="Min speed" v={`${Math.round(ref.minSpeed)}`} sub="km/h" />
-            <Stat k="Pickup" v={ref.throttlePickup != null && ref.throttlePickup > 0 ? `${Math.round(ref.throttlePickup)} m` : '–'} sub="after min speed" />
-          </dl>
-          {last && (
-            <div className="mt-3 border-t border-border pt-2 text-xs">
-              <span className="text-muted">Last lap here: </span>
-              <span className={`font-mono ${cls(last.dTimeMs)}`}>{fmtDelta(last.dTimeMs / 1000)}</span>
-              <span className="text-muted"> {why(last)}</span>
-            </div>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-function Stat({ k, v, sub }: { k: string; v: string; sub: string }) {
-  return (
-    <div>
-      <dt className="text-[10px] uppercase tracking-wide text-muted">{k}</dt>
-      <dd className="font-mono text-xl font-semibold leading-tight">{v}</dd>
-      <div className="text-[10px] text-muted">{sub}</div>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- last lap breakdown
 
 function LastLap() {
@@ -287,53 +228,6 @@ function LastLap() {
         {!a.complete && <li className="text-[11px] text-muted">Part of this lap wasn't recorded, so only the corners with data are listed.</li>}
         {!top.length && <li className="text-xs text-muted">Within 0.01 s of the reference in every corner.</li>}
       </ul>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------- live corner strip
-
-/** Fill colour for a corner delta: red = lost time, green = gained, stronger with size. */
-function tint(ms: number): string {
-  const a = Math.min(0.6, Math.abs(ms) / 250);
-  return ms > 0 ? `rgba(239,68,68,${a})` : `rgba(34,197,94,${a})`;
-}
-
-function CornerStrip({ dist }: { dist: number }) {
-  const corners = trial.corners;
-  if (!corners.length) return null;
-  const up = trial.upcoming(dist, laps.trackLength);
-  const byId = new Map<number, CornerResult>(trial.live.map((r) => [r.corner.id, r]));
-  const lastRes = trial.live.at(-1);
-
-  return (
-    <section className={`${card} shrink-0`}>
-      <div className="mb-1 flex items-baseline justify-between">
-        <div className={label}>This lap, corner by corner <span className="font-normal normal-case tracking-normal">· time gained (green) or lost (red) vs reference</span></div>
-        {lastRes && (
-          <div className="text-xs">
-            <span className="font-semibold">{lastRes.corner.name}</span>{' '}
-            <span className={`font-mono ${cls(lastRes.dTimeMs)}`}>{fmtDelta(lastRes.dTimeMs / 1000)}</span>{' '}
-            <span className="text-muted">{why(lastRes)}</span>
-          </div>
-        )}
-      </div>
-      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${corners.length}, minmax(0, 1fr))` }}>
-        {corners.map((c) => {
-          const r = byId.get(c.id);
-          const next = up?.corner.id === c.id;
-          return (
-            <div key={c.id} title={r ? `${c.name}: ${why(r) || 'same as reference'}` : c.name}
-              className={`rounded px-1 py-1.5 text-center ${next ? 'ring-1 ring-white/60' : ''}`}
-              style={{ background: r ? tint(r.dTimeMs) : 'rgba(255,255,255,0.04)' }}>
-              <div className="text-[10px] font-semibold text-text/80">{c.name}</div>
-              <div className={`font-mono text-[11px] ${r ? '' : 'text-muted'}`}>
-                {r ? `${r.dTimeMs >= 0 ? '+' : '−'}${(Math.abs(r.dTimeMs) / 1000).toFixed(2)}` : '·'}
-              </div>
-            </div>
-          );
-        })}
-      </div>
     </section>
   );
 }
